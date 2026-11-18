@@ -1,0 +1,31 @@
+{
+  "_id": "movie",
+  "rev": 1,
+  "updatedAt": 1730000000000,
+  "items": [
+    {
+      "id": "sample-movie-001",
+      "title": "【示例】虚构电影名",
+      "type": "movie",
+      "year": 2020,
+      "creator": "【示例】虚构导演",
+      "rating": 4,
+      "status": "watched",
+      "tags": ["示例"],
+      "comment": "这是一条虚构的示例条目，用于演示字段结构。",
+      "createdAt": 1730000000000
+    }
+  ],
+  "priv": [
+    {
+      "id": "sample-private-001",
+      "blob": "<base64 格式：iv(12B) || 密文 || GCM 认证标签(16B)>"
+    }
+  ],
+  "kdf": {
+    "name": "PBKDF2",
+    "hash": "SHA-256",
+    "iterations": 600000,
+    "salt": "<base64 盐值——由你自己生成，不要用示例值>"
+  }
+}

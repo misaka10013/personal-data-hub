@@ -1,0 +1,18 @@
+[
+  {
+    "_id": "sample-msg-001",
+    "talker": "【示例】联系人A",
+    "role": "self",
+    "time": "2026-11-18 10:30:00",
+    "text": "【示例】这是一条虚构的转存消息，用于演示采集端应写入的字段。",
+    "source": "forward"
+  },
+  {
+    "_id": "sample-msg-002",
+    "talker": "【示例】联系人A",
+    "role": "other",
+    "time": "2026-11-18 10:31:00",
+    "text": "【示例】对方回复同样是虚构的。",
+    "source": "forward"
+  }
+]

@@ -1,0 +1,32 @@
+{
+  "project": {
+    "_id": "sample-project-001",
+    "name": "【示例】考试复习",
+    "status": "active",
+    "createdAt": 1730000000000
+  },
+  "items": [
+    {
+      "_id": "sample-item-001",
+      "projectId": "sample-project-001",
+      "front": "【示例】FSRS 的全称是什么？",
+      "back": "Free Spaced Repetition Scheduler（虚构示例答案）",
+      "tags": ["示例"],
+      "createdAt": 1730000000000
+    }
+  ],
+  "reviews": [
+    {
+      "_id": "sample-review-001",
+      "itemId": "sample-item-001",
+      "rating": 3,
+      "state": "review",
+      "due": "2026-11-25",
+      "stability": 3.2,
+      "difficulty": 5.0,
+      "elapsedDays": 1,
+      "reviewedAt": 1730000000000
+    }
+  ],
+  "note": "以上均为虚构数据。rating 取值 1/2/3/4 对应 Again/Hard/Good/Easy；FSRS 字段由 ts-fsrs 计算。"
+}

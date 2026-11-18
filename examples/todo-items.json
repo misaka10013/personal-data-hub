@@ -1,0 +1,29 @@
+[
+  {
+    "_id": "sample-todo-001",
+    "title": "【示例】预约体检",
+    "list": "life",
+    "quadrant": 2,
+    "status": "open",
+    "due": "2026-12-05",
+    "repeat": null,
+    "subtasks": [
+      { "id": "s1", "title": "【示例】查医院电话", "done": true },
+      { "id": "s2", "title": "【示例】确认请假", "done": false }
+    ],
+    "tags": ["示例"],
+    "createdAt": 1730000000000,
+    "note": "虚构数据，仅演示字段结构。"
+  },
+  {
+    "_id": "sample-todo-002",
+    "title": "【示例】每周整理笔记",
+    "list": "study",
+    "quadrant": 2,
+    "status": "open",
+    "repeat": { "type": "weekly", "byweekday": [6], "note": "每周六懒结算实例化" },
+    "subtasks": [],
+    "tags": ["示例", "循环"],
+    "createdAt": 1730000000000
+  }
+]

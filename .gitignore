@@ -1,0 +1,37 @@
+# ---- 真实数据（绝不入库）----
+apps/*/data/
+**/_backup*/
+**/_versions/
+**/_exp/
+**/_probe/
+**/_mock/
+*.db
+*.sqlite
+*.m4a
+*.mp3
+*.wav
+
+# ---- 凭据与本地配置 ----
+.env
+.env.*
+!.env.example
+config.local.*
+*secrets.local.*
+
+# ---- 备份 / 调试残留 ----
+*.bak
+*.bak-*
+.playwright-cli/
+.snapshot/
+*.log
+.DS_Store
+Thumbs.db
+
+# ---- 依赖 ----
+node_modules/
+package-lock.json
+
+# ---- 编辑器 ----
+.vscode/
+.idea/
+*.swp

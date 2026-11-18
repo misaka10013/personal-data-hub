@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>学习库 · 用户</title>
+<!--
+  ============================================================
+  个人学习库（真实页面，阶段 E）
+  ------------------------------------------------------------
+  ⚠️ 这一页**全私有**：不登录什么都看不到，所以 meta robots 标了 noindex。
+     后端 /learn/* 所有路由（含读）都要求 token —— 界面藏起来没有意义，
+     真正的防线在服务端，这里只是别让搜索引擎收录一个空壳页。
+
+  技术栈与原型**完全一致**（vanilla JS + ES Module 风格的 IIFE + 零构建），
+  所以这次不是「重写」，是「搬过来换数据源」：
+      原型 js/data.js  → 拆成 js/store.js（数据仓）+ js/derive.js（纯派生算法）
+  这里额外多出来的三块是新东西：
+      · js/api.js    接口层（薄封装 MisakaAuth）
+      · js/fsrs.js   FSRS 桥接（S/D/R 的**唯一**实现处）
+      · js/app.js    启动顺序 + 登录壳 + 手机端手势
+
+  ⚠️ 部署：source/learn/** 在 _config.yml 的 skip_render 里，原样复制到 public/，
+     不经过 Hexo 渲染管线（否则里面的 {{ }} / <% %> 会被模板引擎当成语法）。
+  ============================================================
+-->
+<link rel="stylesheet" href="css/tokens.css?v=37ac0918">
+<link rel="stylesheet" href="css/app.css?v=b6c38c28">
+
+<!-- =========================================================
+     PWA（2026-10-28 加）：手机加到主屏幕后全屏运行，没有地址栏
+     ---------------------------------------------------------
+     ⚠️ 为什么 Android 一定要 manifest + sw.js 两样：
+        Chrome 的安装条件是「有 manifest（name/icons/start_url/display）
+        + 一个带 fetch 处理器的 Service Worker」。少 SW 只给快捷方式，
+        点开还是浏览器界面，等于白装。所以 sw.js 不是可选项。
+     ⚠️ iOS 不吃 manifest，只认下面那几个 apple-* 和 apple-touch-icon：
+        少了 apple-mobile-web-app-capable，iPhone 上点开必然带 Safari 地址栏。
+     ⚠️ manifest.json?v=1：这个文件在 DCDN 里走 json 缓存（1 小时），
+        改图标/名字时把 v 加一，否则手机上会一直用旧值。
+     ========================================================= -->
+<link rel="manifest" href="manifest.json?v=1">
+<meta name="theme-color" content="#F4F1E8">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="学习台">
+<meta name="application-name" content="学习台">
+</head>
+<body class="loading">
+
+<!-- =========================================================
+     登录壳（未登录时整个应用都被它盖住）
+     ⚠️ 它**不参与** <script> 里的启动逻辑，只是个表单 ——
+        提交事件在 app.js 的 bindLogin() 里绑。
+     ========================================================= -->
+<div class="login-wrap" id="loginWrap">
+  <form class="login-card" id="loginForm">
+    <div class="login-logo">📖 用户的学习台</div>
+    <div class="login-sub">个人学习库 · 需要登录</div>
+    <input class="input" type="password" id="loginPass" placeholder="主密码"
+           autocomplete="current-password" autofocus>
+    <div class="login-msg" id="loginMsg" style="display:none"></div>
+    <button class="btn btn-primary" type="submit" id="loginBtn">登录</button>
+    <div class="login-hint">与博客其它私有模块共用同一个主密码</div>
+  </form>
+</div>
+
+<!-- =========================================================
+     应用骨架
+     ========================================================= -->
+<header class="topbar">
+  <!-- 手机端专用：点它滑出抽屉侧栏。桌面端 CSS 里 display:none（见 app.css） -->
+  <button class="tbtn nav-burger" id="navBurger" aria-label="打开导航" title="导航">☰</button>
+  <div class="logo">📖 用户的学习台 <span class="logo-sub">个人学习库</span></div>
+  <span class="sp"></span>
+  <span class="badge" id="topBadge">已登录</span>
+  <!-- 回博客的入口（2026-10-28 加）。手机端只留 🏠 图标，见 app.css 的 .tbtn-txt -->
+  <a class="tbtn tbtn-link" href="/" title="回到博客首页" aria-label="回到博客首页">🏠<span class="tbtn-txt">博客</span></a>
+  <button class="tbtn" id="logoutBtn" title="退出登录">退出</button>
+</header>
+
+<div class="app">
+  <nav class="sidenav" id="sidenav"></nav>
+  <main class="content" id="view">
+    <div class="empty">正在加载…</div>
+  </main>
+</div>
+
+<!-- 抽屉侧栏的遮罩：手机端点它关闭。桌面端不显示（见 app.css） -->
+<div class="nav-scrim" id="navScrim"></div>
+
+<!-- 启动遮罩：数据没到位之前不显示空页面（否则会闪一下「还没有目标」） -->
+<div class="boot-mask" id="bootMask">
+  <div class="boot-box">
+    <div class="boot-spin"></div>
+    <div id="bootText">正在加载…</div>
+    <div class="boot-err" id="bootError" style="display:none"></div>
+  </div>
+</div>
+
+<!-- =========================================================
+     脚本装配（顺序不能改，依赖是单向的）
+       依赖库 → 核心 → FSRS → 接口 → 数据仓 → 派生算法 → 路由 → 视图 → 外壳
+     ⚠️ 认证件用博客那份共用的 source/js/lib/auth.js（一次登录全站可用），
+        它的路径是 ../_lib/auth.js（learn/ 与 js/ 同级）。
+     ========================================================= -->
+<script src="../_lib/auth.js?v=a431eb2b"></script>
+<script src="vendor/ts-fsrs.umd.js?v=59b74441"></script>
+<script src="js/core.js?v=dae822de"></script>
+<script src="js/dwell.js?v=990b4f7d"></script>
+<script src="js/speech.js?v=303f950e"></script>
+<script src="js/fsrs.js?v=24700b25"></script>
+<script src="js/api.js?v=7a066736"></script>
+<script src="js/cache.js?v=c2d99bd3"></script>
+<script src="js/store.js?v=2ca29d7b"></script>
+<script src="js/derive.js?v=8c5a75d9"></script>
+<script src="js/import.js?v=854c0525"></script>
+<script src="js/aiask.js?v=f08be658"></script>
+<script src="js/router.js?v=9a1161f6"></script>
+<script src="js/views/dashboard.js?v=104f3364"></script>
+<script src="js/views/goals.js?v=50dfc30e"></script>
+<script src="js/views/projects.js?v=8178600a"></script>
+<script src="js/views/practice.js?v=1da44520"></script>
+<script src="js/views/mistakes.js?v=ef8f0293"></script>
+<script src="js/views/stats.js?v=58b741f1"></script>
+<script src="js/views/review.js?v=2b04e9e0"></script>
+<script src="js/views/data.js?v=8494e720"></script>
+<script src="js/app.js?v=7d1d9a47"></script>
+<script>
+/* =========================================================
+   PWA 安装事件捕获（2026-10-28 加）
+   ---------------------------------------------------------
+   Chrome 判定「这个站可以装成应用」时会抛 beforeinstallprompt，
+   不拦下来的话浏览器会自己在地址栏放个小图标；拦下来之后由我们自己决定
+   什么时候问（数据页那张「装到手机桌面」的卡）。
+   ⚠️ 必须 preventDefault，否则这个事件只用一次就作废，后面再 prompt() 会报错。
+   ⚠️ 事件只在「还没装过」时抛一次，所以只能存起来、不能等用到时再取。
+   ⚠️ iOS 永远不会抛这个事件，那边只能给手动步骤（见 views/data.js）。
+   ========================================================= */
+window.__installPrompt = null;
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault();
+  window.__installPrompt = e;
+});
+window.addEventListener('appinstalled', function () {
+  window.__installPrompt = null;
+});
+
+/* 顶栏「退出」按钮：清 token 后整页重载（比在内存里拆状态可靠） */
+document.getElementById('logoutBtn').onclick = function () {
+  if (confirm('退出登录？\n\n（登录态会从本机清掉，学习数据不受影响）')) {
+    window.MisakaAuth.clearToken();
+    location.reload();
+  }
+};
+/* 一开始就按「有没有 token」决定显示登录页 —— 抢在 app.js 之前，
+   避免已登录用户看到登录页闪一下（app.js 里的 ping 才是真判断）。 */
+(function () {
+  var has = false;
+  try { has = !!localStorage.getItem('misakaToken'); } catch (e) { has = false; }
+  if (!has) {
+    document.body.classList.remove('loading');
+    document.body.classList.add('need-login');
+  }
+})();
+
+/* =========================================================
+   PWA：注册 Service Worker（见 sw.js 顶部注释）
+   ---------------------------------------------------------
+   ⚠️ 这里的 `sw.js?v=1` **必须和 sw.js 的改动同步递增**：
+      DCDN 对 .js 是 30 天边缘缓存，地址不变的话新 SW 永远发不出去，
+      表现就是「改了 SW 但手机上一点变化都没有」。改内容 → 改这里 → 提一次。
+      （真要立刻生效还得刷一下 CDN 缓存，见部署流程）
+   ⚠️ scope:'./' 而不是写死 '/learn/'：站点哪天搬到子路径也不会失效。
+   ⚠️ 失败一律静默：注册不上最多是「装不成 App、启动稍慢」，
+      练习和数据完全不受影响；弹个红框只会让人以为坏了。
+   ========================================================= */
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+  var okProto = location.protocol === 'https:' ||
+                location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  if (!okProto) return;          /* file:// 双击调试时跳过，SW 在 file:// 下不可用 */
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js?v=1', { scope: './', updateViaCache: 'none' })
+      .catch(function (e) {
+        try { console.warn('[pwa] Service Worker 注册失败（不影响使用）', e); } catch (x) {}
+      });
+  });
+})();
+</script>
+</body>
+</html>

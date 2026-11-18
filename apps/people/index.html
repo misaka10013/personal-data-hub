@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>追星档案 | YOUR-NAME</title>
+<meta name="description" content="用户的追星档案：关注的中日美演员、歌手与偶像，写真集与个人记录，支持层级/地区筛选与搜索。">
+<meta name="theme-color" content="#f4fafc">
+<link rel="icon" href="/favicon.ico">
+<!-- viewer.js v1.15.0（MIT）—— 与照片墙共用同一份自托管副本，不复制第二份以免版本漂移；零外部请求。
+     本页的样式与逻辑在 style.css / app.js（改完记得 bump 下面的 ?v=）。 -->
+<link rel="stylesheet" href="../_lib/vendor/viewer/viewer.min.css?v=1.15.0">
+<link rel="stylesheet" href="style.css?v=20261004a">
+</head>
+<body>
+
+<div class="devbar">
+  <a class="db-back" id="dbBack" href="/" title="返回博客" aria-label="返回博客">&#8592;</a>
+  <b>追星档案</b>
+  <span class="sp"></span>
+  <button id="tb">切换深色</button>
+  <button id="unlockBtn">🔒 解锁</button>
+</div>
+
+<div class="page" id="page">
+
+  <!-- 品牌行 -->
+  <div class="brand">
+    <div class="l">
+      <svg class="mark" viewBox="0 0 40 40" fill="none">
+        <path d="M20 3 L37 12 L37 28 L20 37 L3 28 L3 12 Z" fill="url(#bg1)" opacity=".9"/>
+        <path d="M20 10 L30 15.5 L30 24.5 L20 30 L10 24.5 L10 15.5 Z" fill="#fff" opacity=".85"/>
+        <circle cx="20" cy="20" r="3.4" fill="#104c64"/>
+        <defs><linearGradient id="bg1" x1="3" y1="3" x2="37" y2="37">
+          <stop stop-color="#5bbee4"/><stop offset="1" stop-color="#8fd8ef"/>
+        </linearGradient></defs>
+      </svg>
+      <div>
+        <h1>追星档案</h1>
+        <div class="en">YOUR-NAME · PERSON ARCHIVE</div>
+      </div>
+    </div>
+    <div class="r">
+      收录 <b id="brandCount">0</b> 位<br>
+      写真 <b id="brandShots">0</b> 张
+    </div>
+    <!-- 装饰：右上角花朵 -->
+    <svg class="deco flower" style="right:14px;top:12px;opacity:.5" viewBox="0 0 32 32" fill="#5bbee4">
+      <circle cx="16" cy="8" r="5.2"/><circle cx="16" cy="24" r="5.2"/>
+      <circle cx="8" cy="16" r="5.2"/><circle cx="24" cy="16" r="5.2"/>
+      <circle cx="16" cy="16" r="3.6" fill="#ffd873"/>
+    </svg>
+  </div>
+
+  <!-- 首屏 ①：大图轮播（高关注度优先） -->
+  <section class="stage">
+    <!-- 装饰光斑 -->
+    <div class="ball" style="width:52px;height:52px;right:-16px;top:64px;
+      background:radial-gradient(circle at 33% 30%,#ffe6a3,#ffd873);opacity:.42"></div>
+    <svg class="deco spark" style="left:-4px;bottom:66px;opacity:.5" viewBox="0 0 24 24" fill="#ffd873">
+      <path d="M12 0 L14.4 9.6 L24 12 L14.4 14.4 L12 24 L9.6 14.4 L0 12 L9.6 9.6 Z"/>
+    </svg>
+
+    <div class="hd">
+      <div>
+        <div class="k">Featured Now</div>
+        <h2>最 近 在 看 的 人</h2>
+        <div class="sub">按关注度排序 · 自动轮播 · 点击进入人物档案</div>
+      </div>
+      <div class="r">轮播 <b id="hTotal">0</b> 位<br>共 <b id="hPool">0</b> 位在列</div>
+    </div>
+
+    <div class="hero">
+      <div class="hmain" id="hmain">
+        <div class="hdots" id="hdots"></div>
+      </div>
+      <div class="hrail" id="hrail"></div>
+    </div>
+
+    <div class="foot">
+      <span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="#5bbee4">
+          <path d="M12 2 L14.6 9.4 L22 12 L14.6 14.6 L12 22 L9.4 14.6 L2 12 L9.4 9.4 Z"/>
+        </svg>
+        高关注度人物优先展出
+      </span>
+      <span style="color:var(--faint)">|</span>
+      <span>鼠标移入暂停 · 每 5 秒切换</span>
+    </div>
+  </section>
+
+  <!-- 首屏 ②：随机人物滚动窗 -->
+  <section class="roll">
+    <div class="rh">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="#5bbee4">
+        <path d="M12 2 L14.6 9.4 L22 12 L14.6 14.6 L12 22 L9.4 14.6 L2 12 L9.4 9.4 Z"/>
+      </svg>
+      <span class="t">随 机 遇 见</span>
+      <span class="n">每 6 秒滚动到下一组</span>
+      <span class="ln"></span>
+      <span class="sw">第 <b id="rPage">1</b> / <b id="rTotal">1</b> 组</span>
+    </div>
+    <div class="rvp">
+      <div class="rtrack" id="rtrackA"></div>
+      <div class="rtrack" id="rtrackB" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <!-- 筛选条 -->
+  <div class="bar">
+    <span class="lab">层级</span>
+    <div class="chips" id="tiers"></div>
+    <span class="lab" style="margin-left:8px">地区</span>
+    <div class="chips" id="regions"></div>
+    <div class="search">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2.2" stroke-linecap="round" style="color:var(--faint);flex:none">
+        <circle cx="11" cy="11" r="7"/><path d="M20 20 L16.5 16.5"/>
+      </svg>
+      <input id="q" placeholder="搜索名字 / 标签">
+    </div>
+    <button class="viewbtn" id="viewBtn" type="button" title="切换宽窄视图">▤ 窄</button>
+  </div>
+
+  <!-- 列表 -->
+  <div class="sechead">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="#f2a7b8">
+      <path d="M12 2 L14.6 9.4 L22 12 L14.6 14.6 L12 22 L9.4 14.6 L2 12 L9.4 9.4 Z"/>
+    </svg>
+    <span class="t">全 部 人 物</span>
+    <span class="n" id="cnt"></span>
+    <button class="unlock-pill" id="unlockPill" hidden>🔒 解锁查看</button>
+    <span class="ln"></span>
+  </div>
+  <!-- 加载骨架占位（样式见 style.css 第 7 节）。
+       ⚠️ 必须直接是 #grid 的子节点（不能包一层 wrapper —— 那样 --cw 的百分比会按
+          wrapper 的宽度算，格子宽度全错）。render() 首句 `grid.innerHTML=''` 整块清掉它们，
+          所以骨架与真实卡片永远不会同时存在。
+       数量 12 = 宽视图 2 排（一排 6 个）；手机上一排 2 个 → 自动变 6 排。 -->
+  <div class="grid" id="grid">
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+    <div class="sk" aria-hidden="true"></div>
+  </div>
+  <div class="hint" id="hint"></div>
+
+  <!-- 底部波浪装饰 -->
+  <svg class="wave" viewBox="0 0 1200 26" preserveAspectRatio="none" fill="#5bbee4">
+    <path d="M0 18 C100 6,200 30,300 18 C400 6,500 30,600 18 C700 6,800 30,900 18 C1000 6,1100 30,1200 18 L1200 26 L0 26 Z" opacity=".22"/>
+    <path d="M0 22 C100 12,200 32,300 22 C400 12,500 32,600 22 C700 12,800 32,900 22 C1000 12,1100 32,1200 22 L1200 26 L0 26 Z" opacity=".16"/>
+  </svg>
+</div>
+
+<!-- 详情 -->
+<div class="detail" id="detail"><div class="dwrap" id="dwrap"></div></div>
+
+<!-- 解锁弹窗 -->
+<div class="modal" id="pwModal" hidden>
+  <div class="mcard">
+    <h3>🔓 解锁追星档案</h3>
+    <p class="msub">输入主密码，解锁私密人物、私密评价与私密写真（一次解锁，本标签页全程免密）</p>
+    <input type="password" id="pwInput" placeholder="主密码" autocomplete="current-password">
+    <div class="mbtns">
+      <button class="chip" id="pwCancel">取消</button>
+      <button class="chip primary" id="pwOk">解锁</button>
+    </div>
+    <div class="merr" id="pwErr"></div>
+  </div>
+</div>
+
+<script src="../_lib/vendor/viewer/viewer.min.js?v=1.15.0"></script>
+<script src="../_lib/vendor/marked/marked.min.js"></script>
+<script src="../_lib/secrets.js"></script>
+<script src="../_lib/auth.js"></script>
+<script src="../_lib/photo-protect.js"></script>
+<script src="app.js?v=20261004a"></script>
+</body>
+</html>

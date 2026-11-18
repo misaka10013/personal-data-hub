@@ -1,0 +1,10 @@
+{
+  "name": "misaka-api",
+  "version": "1.0.0",
+  "description": "用户博客自研模块聚合后端（鉴权 + 媒体库读写）",
+  "main": "index.js",
+  "private": true,
+  "dependencies": {
+    "@cloudbase/node-sdk": "^3.18.6"
+  }
+}

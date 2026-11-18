@@ -1,0 +1,304 @@
+/* ==========================================================================
+ * drag-theme.css — 清单标签管理 / 导入 / 归档 / 各类拖拽 / 触屏抓手 / 响应式 / 主题
+ * --------------------------------------------------------------------------
+ * 由原 index.html 内联样式拆出（2026-11-01）。内容原样搬运，未改一行代码。
+ * ========================================================================== */
+/* ---------- 清单 / 标签管理 ---------- */
+.side-more{
+  width:20px;height:20px;border-radius:5px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
+  color:var(--text-3);opacity:0;transition:.12s;margin-left:1px;cursor:pointer;
+}
+.side-item:hover .side-more{opacity:1}
+@media (max-width:860px){
+  .side-more{opacity:1;width:26px;height:26px}
+  .side-more svg{width:15px;height:15px}
+}
+.side-more:hover{background:var(--line-2);color:var(--text)}
+.side-more svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round}
+.mini-menu{
+  position:fixed;z-index:980;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  box-shadow:0 12px 30px rgba(21,24,29,.16);padding:4px;min-width:138px;
+}
+.mini-menu button{
+  display:flex;align-items:center;gap:7px;width:100%;height:33px;padding:0 10px;border-radius:7px;
+  font-size:12.5px;color:var(--text);text-align:left;transition:.1s;
+}
+.mini-menu button:hover{background:var(--panel-2)}
+.mini-menu button.danger{color:var(--red)}
+.mini-menu button.danger:hover{background:var(--red-soft)}
+.mini-menu button svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+
+/* ---------- 导入 ---------- */
+.file-drop{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  border:1.5px dashed var(--line);border-radius:12px;padding:22px 14px;cursor:pointer;
+  background:var(--panel-2);color:var(--text-2);transition:.14s;text-align:center;
+}
+.file-drop:hover,.file-drop.over{border-color:var(--brand);background:var(--brand-softer);color:var(--brand)}
+.file-drop svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.file-drop b{font-size:13px;font-weight:700}
+.file-drop span{font-size:11px;color:var(--text-3)}
+.file-drop.over span{color:var(--brand)}
+.file-input{position:absolute;width:0;height:0;opacity:0;overflow:hidden;pointer-events:none}
+.imp-info{font-size:12px;color:var(--text-2);line-height:1.85;margin-top:4px}
+.imp-info b{color:var(--brand);font-weight:700}
+.imp-info .warn{color:var(--red)}
+.tcard-time{font-size:11.5px;color:var(--text-3);display:flex;align-items:center;gap:3px;font-variant-numeric:tabular-nums}
+.tcard-time svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* ---------- 已归档 ---------- */
+.side-sub{
+  display:flex;align-items:center;gap:6px;padding:9px 10px 3px;font-size:10.5px;font-weight:700;
+  color:var(--text-3);letter-spacing:.4px;
+}
+.side-sub b{font-weight:700;color:var(--text-3);font-variant-numeric:tabular-nums}
+.side-item.archived .nm{color:var(--text-3)}
+.side-item.archived.on .nm{color:var(--brand)}
+.side-more.show{opacity:1}
+
+/* ---------- 已归档 ---------- */
+/* ---------- side drag ---------- */
+.side-item{position:relative}
+.side-item.side-dragging{opacity:.72;background:var(--panel);box-shadow:var(--shadow);z-index:5;transform:scale(1.01)}
+/* ---------- calendar drag indicators ---------- */
+.cal-ghost{
+  position:fixed;z-index:960;pointer-events:none;background:var(--panel);border-radius:9px;
+  padding:7px 11px;box-shadow:0 12px 30px rgba(21,24,29,.24);border-left:3px solid var(--brand);
+  font-size:12px;font-weight:600;max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  color:var(--text);
+}
+.cal-drag-line{
+  position:fixed;z-index:955;pointer-events:none;height:2px;background:var(--brand);
+  box-shadow:0 0 0 1.5px rgba(47,107,255,.2);border-radius:2px;display:none;
+}
+.cal-drag-line::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--brand)}
+.cal-drag-tip{
+  position:fixed;z-index:956;pointer-events:none;background:var(--brand);color:#fff;
+  font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px;font-variant-numeric:tabular-nums;
+  display:none;box-shadow:0 4px 12px rgba(47,107,255,.3);
+}
+/* ---------- drag ---------- */
+.task,.kcard,.tcard{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.task.dragging,.kcard.dragging,.tcard.dragging{opacity:.3}
+/* ---------- 触屏拖拽抓手 ----------
+   手指拖拽必须有个明确的起点：整张卡都可拖时，浏览器会把手滑判成滚动并派发
+   pointercancel，拖拽当场中止 —— 这就是「按住拖不动」的真正原因，跟长按时长无关。
+   所以只在粗指针设备显示抓手，鼠标端保持整卡可拖，桌面行为一点没变。 */
+.dh{
+  position:absolute;right:3px;top:3px;width:34px;height:34px;border-radius:8px;
+  display:none;align-items:center;justify-content:center;
+  color:var(--text-3);opacity:.45;cursor:grab;
+  touch-action:none;-webkit-tap-highlight-color:transparent;z-index:3;
+}
+.dh svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dh:active{opacity:.92;background:var(--line-2)}
+html.touch-ui .dh{display:flex}
+/* 抓手压在右上角，给卡片让出内边距，避免盖住标题 */
+html.touch-ui .kcard{padding-right:34px}
+html.touch-ui .qbody .kcard{padding-right:34px}
+html.touch-ui .tcard{padding-right:36px}
+/* 列表是 flex 行，抓手直接占一格，避免绝对定位盖住右侧的编辑/删除按钮 */
+html.touch-ui .task>.dh{position:static;width:32px;height:32px;align-self:center;flex:0 0 auto}
+/* 侧栏项只有 32px 高、宽度也窄，抓手放行首并消掉左侧内边距，热区贴着抽屉边缘更好按 */
+html.touch-ui .side-item>.dh{position:static;width:26px;height:26px;align-self:center;flex:0 0 auto;margin-left:-6px;margin-right:-3px}
+/* 侧栏排序用的落点指示线：比通用 drag-line 再向内收一点，和 10px 内边距对齐 */
+.side-dr-line{margin:1px 4px}
+/* 日历事件块只有 ~19px 高，塞不进抓手：把这一小块自己的滚动让出去，
+   按住事件即拖、按空白格照常滚动 */
+.mev,.wev,.md-ev2,.md-adchip{touch-action:none}
+/* 纪念日分组头本来就有可见抓手，补上触摸声明即可 */
+.cdgroup-head .cdg-drag{touch-action:none}
+/* 象限原本走 HTML5 拖放，没有落点高亮样式，换成 pointer 后补上 */
+.qbody.dragover{background:var(--brand-softer);box-shadow:inset 0 0 0 2px var(--brand)}
+.drag-ghost{
+  position:fixed;z-index:900;pointer-events:none;border-radius:11px;background:var(--panel);
+  box-shadow:0 16px 42px rgba(21,24,29,.22);border:1px solid var(--line);opacity:.97;
+  transform:rotate(.7deg) scale(1.015);overflow:hidden;
+}
+.drag-line{height:2px;background:var(--brand);border-radius:2px;margin:2px 6px;box-shadow:0 0 0 3px rgba(47,107,255,.13)}
+.kcol-body.dragover{background:var(--brand-softer);box-shadow:inset 0 0 0 2px var(--brand)}
+.kcol.dragover .kcol-head{background:var(--brand-soft)}
+.mcell.dragover{background:var(--brand-soft);box-shadow:inset 0 0 0 2px var(--brand)}
+.md-day.dragover{background-color:var(--brand-soft);box-shadow:inset 0 0 0 2px var(--brand)}
+.md-allday.dragover{background:var(--brand-soft);box-shadow:inset 0 0 0 2px var(--brand)}
+.wcol-body.dragover{background:var(--brand-soft);box-shadow:inset 0 0 0 2px var(--brand);border-radius:8px}
+.md-ev2,.wev,.mev,.md-adchip{cursor:grab}
+.md-ev2:active,.wev:active,.mev:active{cursor:grabbing}
+.mcell.dragover .mnum{color:var(--brand)}
+.drag-tip{
+  position:fixed;left:50%;transform:translate(-50%,8px);bottom:92px;background:rgba(21,24,29,.9);color:#fff;
+  font-size:11.5px;padding:7px 13px;border-radius:9px;z-index:950;pointer-events:none;opacity:0;transition:.2s;
+  backdrop-filter:blur(8px);white-space:nowrap;
+}
+.drag-tip.in{opacity:1;transform:translate(-50%,0)}
+/* 拖动过程中禁止选中文字，否则日历里一拖就一片蓝 */
+body.is-dragging,body.is-dragging *{user-select:none!important;-webkit-user-select:none!important;cursor:grabbing!important}
+
+/* 大屏上限放宽，避免内容被压成中间一条 */
+@media (min-width:1500px){
+  .card-grid{max-width:980px}
+  .kanban{max-width:1020px}
+  .gantt-wrap{max-width:1100px}
+  .task-list{max-width:980px}
+  .cd-grid{max-width:1100px}
+}
+/* ---------- responsive ---------- */
+@media (max-width:1080px){
+  .focus-wrap{grid-template-columns:1fr}
+  .chart-grid{grid-template-columns:1fr}
+  .stat-cards{grid-template-columns:repeat(2,1fr)}
+  .year-grid{grid-template-columns:repeat(3,1fr)}
+}
+@media (max-width:860px){
+  :root{--side:0px}
+  .sidebar{
+    position:fixed;left:0;top:0;bottom:0;width:270px;flex:0 0 270px;transform:translateX(-100%);
+    transition:transform .24s cubic-bezier(.4,0,.2,1);box-shadow:var(--shadow-lg);
+  }
+  .sidebar.open{transform:none}
+  body.drawer-open .tabbar{display:none}
+  .main{width:100%}
+  .tabbar{display:flex}
+  .content{padding:14px 13px 110px}
+  .topbar{height:54px;flex:0 0 54px;padding:0 12px;gap:6px}
+  .title-wrap h1{font-size:17px}
+  .tb-btn .txt{display:none}
+  .tb-btn{padding:0 9px;width:34px;justify-content:center}
+  .view-switch{display:none}
+  .modal-mask{padding:0;align-items:flex-end}
+  .modal{max-width:100%;max-height:min(92vh,680px);border-radius:20px 20px 0 0}
+  .modal.sm,.modal.wide{max-width:100%}
+  .row2,.row3{grid-template-columns:1fr}
+  .quad-grid{grid-template-columns:1fr}
+  .stat-cards{grid-template-columns:repeat(2,1fr);gap:9px}
+  .scard{padding:12px}
+  .scard .sv{font-size:23px}
+  .card-grid{grid-template-columns:1fr;gap:9px}
+  .habit-grid{grid-template-columns:1fr}
+  .view-add{height:40px;font-size:13.5px;width:100%;justify-content:flex-start}
+  .view-bar{gap:8px}
+  .view-note{font-size:12px}
+  .cd-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px}
+  .cdcard{min-height:112px;padding:12px}
+  .cdcard .cdv b{font-size:26px}
+  .week-grid{grid-template-columns:repeat(7,minmax(84px,1fr));overflow-x:auto}
+  .week-grid{display:flex}
+  .wcol{flex:0 0 96px;min-height:260px}
+  .year-grid{grid-template-columns:repeat(2,1fr)}
+  .mcell{min-height:66px;padding:4px}
+  .mev{font-size:9.5px;padding:1px 3px}
+  .month-grid{min-width:0}
+  .mw-head div{font-size:10px}
+  .kanban{gap:10px}
+  .kcol{flex:0 0 258px;width:258px;max-height:calc(100vh - 240px)}
+  .focus-ring{width:184px;height:184px}
+  .focus-time{font-size:clamp(30px,9vw,40px)}
+  .content.fill{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .md-grid{grid-template-columns:44px minmax(0,1fr)}
+  .md-grid[data-n="2"]{grid-template-columns:44px repeat(2,minmax(0,1fr))}
+  .md-grid[data-n="3"]{grid-template-columns:44px repeat(3,minmax(0,1fr))}
+  .md-grid[data-n="4"]{grid-template-columns:44px repeat(4,minmax(0,1fr))}
+  .md-grid[data-n="5"]{grid-template-columns:44px repeat(5,minmax(0,1fr))}
+  .md-grid[data-n="6"]{grid-template-columns:44px repeat(6,minmax(0,1fr))}
+  .md-grid[data-n="7"]{grid-template-columns:44px repeat(7,minmax(0,1fr))}
+  .md-tick{font-size:9px;right:5px}
+  .today-panel{padding:12px}
+  .task{padding:10px}
+  .focus-card{padding:20px 14px}
+  .donut{width:112px;height:112px}
+  .chip-p{height:32px}
+  .inp{font-size:16px}
+}
+@media (max-width:420px){
+  .stat-cards{grid-template-columns:1fr 1fr}
+  .cd-grid{grid-template-columns:1fr 1fr}
+  .year-grid{grid-template-columns:1fr}
+  .view-switch button{width:29px}
+}
+
+/* ---------- 主题（换肤） ---------- */
+html[data-theme="celadon"]{
+  --bg:#EEF2EE; --panel:#FCFEFB; --panel-2:#F4F8F3;
+  --line:#DEE6DB; --line-2:#EAF0E8;
+  --text:#26302A; --text-2:#5E6C63; --text-3:#8D9A91;
+  --brand:#2E7D6F; --brand-2:#1F5F54; --brand-soft:#E3F1ED; --brand-softer:#F2F9F6;
+  --red:#B23A34; --red-soft:#F9EDEB;
+  --orange:#B98530; --orange-soft:#FAF2E1;
+  --green:#4F8464; --green-soft:#EAF3EC;
+  --purple:#6E4E66; --purple-soft:#F4EDF2;
+  --cyan:#2A7F94; --cyan-soft:#E8F4F6;
+  --shadow:0 6px 18px rgba(40,60,48,.08);
+  --shadow-lg:0 20px 48px rgba(40,60,48,.16);
+}
+html[data-theme="moon"]{
+  --bg:#EEF1F6; --panel:#FBFCFE; --panel-2:#F4F7FB;
+  --line:#DCE3EC; --line-2:#E9EEF5;
+  --text:#232A33; --text-2:#5C6774; --text-3:#8C97A5;
+  --brand:#3B6EA5; --brand-2:#2C5580; --brand-soft:#E6EFF8; --brand-softer:#F3F8FD;
+  --red:#B23B41; --red-soft:#F9ECEC;
+  --orange:#B98530; --orange-soft:#FAF2E1;
+  --green:#4E7F68; --green-soft:#EAF2EE;
+  --purple:#6C4F73; --purple-soft:#F4EDF5;
+  --cyan:#2C7C96; --cyan-soft:#E8F4F7;
+  --shadow:0 6px 18px rgba(38,50,68,.09);
+  --shadow-lg:0 20px 48px rgba(38,50,68,.18);
+}
+html[data-theme="dusk"]{
+  --bg:#1B1A18; --panel:#232220; --panel-2:#292724;
+  --line:#3A362F; --line-2:#302D28;
+  --text:#EDE7DC; --text-2:#B4ABA0; --text-3:#8A8277;
+  --brand:#6FA7C9; --brand-2:#9CC6DE; --brand-soft:#25333B; --brand-softer:#20292E;
+  --red:#E08A7F; --red-soft:#3A2724;
+  --orange:#D9A55E; --orange-soft:#392F1F;
+  --green:#8FB894; --green-soft:#232F26;
+  --purple:#BE92A8; --purple-soft:#33262F;
+  --cyan:#7FC1D6; --cyan-soft:#1F2F36;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4);
+  --shadow:0 8px 20px rgba(0,0,0,.4);
+  --shadow-lg:0 22px 52px rgba(0,0,0,.6);
+}
+/* 深色主题下热力图色阶翻成暗色，不然几块亮蓝亮绿特别扎眼 */
+html[data-theme="dusk"],
+html[data-theme="ink"]{
+  --heat-1:#22303F; --heat-2:#2C4A5F; --heat-3:#3F6E8C; --heat-4:#5C9AC0;
+  --hh-1:#1F3327;   --hh-2:#2A4A35;   --hh-3:#3A6E4C;   --hh-4:#529A6B;
+}
+html[data-theme="ink"]{
+  --bg:#15181F; --panel:#1C212B; --panel-2:#212734;
+  --line:#2F3746; --line-2:#262D3A;
+  --text:#E6ECF6; --text-2:#A7B2C3; --text-3:#7B8799;
+  --brand:#6FA8DC; --brand-2:#9CC4E8; --brand-soft:#22303F; --brand-softer:#1B242F;
+  --red:#E0857C; --red-soft:#392528;
+  --orange:#D8AA63; --orange-soft:#383020;
+  --green:#8BBE9A; --green-soft:#1F2E28;
+  --purple:#B995C4; --purple-soft:#2D2636;
+  --cyan:#7EC0D8; --cyan-soft:#1F2F38;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.45);
+  --shadow:0 8px 20px rgba(0,0,0,.45);
+  --shadow-lg:0 22px 52px rgba(0,0,0,.65);
+}
+/* 深色下按钮与描边 */
+html[data-theme="dusk"] .btn-pri,
+html[data-theme="ink"] .btn-pri{color:#101419}
+html[data-theme="dusk"] .kcard,
+html[data-theme="ink"] .kcard{background:var(--panel)}
+
+/* 主题选择器 */
+.theme-menu{min-width:190px;padding:6px}
+.theme-row{
+  display:flex;align-items:center;gap:9px;width:100%;padding:8px 9px;border-radius:8px;
+  font-size:12.5px;color:var(--text);text-align:left;transition:.12s;
+}
+.theme-row:hover{background:var(--panel-2)}
+.theme-row.on{background:var(--brand-soft);color:var(--brand)}
+.theme-row .tn{flex:1}
+.theme-row .tdots{display:flex;gap:3px}
+.theme-row .tdots i{width:9px;height:9px;border-radius:50%;display:block;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+.theme-chips{display:flex;flex-wrap:wrap;gap:8px}
+.theme-chip{
+  display:flex;align-items:center;gap:7px;padding:6px 11px 6px 8px;border-radius:9px;
+  border:1px solid var(--line);background:var(--panel);font-size:12.5px;transition:.12s;
+}
+.theme-chip:hover{border-color:var(--brand)}
+.theme-chip.on{border-color:var(--brand);background:var(--brand-soft);color:var(--brand)}
+.theme-chip .tdots i{width:10px;height:10px;border-radius:50%;display:block;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+

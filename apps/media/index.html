@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="robots" content="noindex,nofollow">
+<title>媒体档案库</title>
+<!-- 静态资源统一带版本参数：本页部署在无 Cache-Control 头的静态托管上，
+     浏览器/CDN 会长期缓存旧文件。每次修改 style.css / app.js / vendor 下任意文件，
+     必须把下面几处的 ?v= 一起改成新值（格式 YYYYMMDD+小写字母，如 20260928c → 20260928d），
+     否则访客会吃到旧缓存，出现「新 HTML + 旧 CSS/JS」的错乱。
+     注：data/*.json 无需版本参数，app.js 内已用 fetch(cache:'no-store') 免缓存。 -->
+<link rel="stylesheet" href="style.css?v=20261002a">
+</head>
+<body>
+
+<!-- 页首 -->
+<div id="header">
+  <h1 id="brandTitle">🎬 媒体档案库</h1>
+  <p id="brandQuote">记录看过的、正在看的、想看的。</p>
+</div>
+
+<!-- 工具栏 -->
+<div id="toolbar">
+  <!-- 导航行：返回博客入口 + 类型 Tab（主导航，按需加载对应数据文件）
+       两者同排 —— 返回按钮放类型 Tab 行的最左边，而非独立占一整行。
+       返回目标为站点根（相对路径，本地 hexo s 与线上均可用）；
+       若博客部署在子目录，把 href 改成对应路径即可 -->
+  <div id="navRow">
+    <a id="backLink" href="../" title="返回博客主站"><span class="back-arrow">←</span><span class="btn-text">返回博客</span></a>
+    <span class="tool-sep"></span>
+    <div id="typeTabs"></div>
+  </div>
+
+  <div class="status-tabs" id="statusTabs"></div>
+
+  <select class="tool-select" id="sortSelect" title="排序方式">
+    <option value="addedDesc">最近添加</option>
+    <option value="ratingDesc">评分最高</option>
+    <option value="yearDesc">年份最新</option>
+  </select>
+
+  <div id="searchWrap">
+    <input type="text" id="searchInput" placeholder="🔍 搜索标题 / 短评 / 标签 / 主创..." autocomplete="off">
+  </div>
+
+  <div class="grow"></div>
+
+  <button class="tool-btn primary admin-only" id="btnAdd">➕ 添加</button>
+  <button class="tool-btn admin-only" id="btnSubmit" title="把本机未提交的改动同步到云端" disabled><span class="btn-text">提交</span> ☁️</button>
+  <button class="tool-btn admin-only" id="btnExport" title="导出当前类型全量 JSON（私密条目只含密文）">💾 导出</button>
+  <button class="tool-btn admin-only" id="btnImport" title="批量导入 JSON（按 id 判重追加）">📂 导入</button>
+  <button class="tool-btn admin-only" id="btnReset" title="丢弃本机未提交改动，从云端重新拉取">🔄 重置</button>
+  <button class="tool-btn admin-only" id="btnLock" title="退出管理并隐藏 🔒 仅自己可见条目">🔒 锁定</button>
+  <input type="file" id="importFile" accept=".json" style="display:none">
+  <button class="tool-btn" id="btnAdmin" title="管理模式开关"><span class="dot"></span><span class="btn-text">管理</span></button>
+</div>
+
+<!-- 统计条 -->
+<div id="statbar"><span id="statText"></span></div>
+
+<!-- 通知条容器 -->
+<div id="notices"></div>
+
+<!-- 卡片网格 -->
+<div id="grid"></div>
+<div id="loadMoreWrap" style="display:none"><button class="tool-btn" id="btnLoadMore">加载更多 ↓</button></div>
+<div id="emptyTip" style="display:none">📭 这里还没有记录。切到「管理」模式，点「➕ 添加」开始吧。</div>
+
+<!-- 统计视图（📊 统计 Tab，点开才渲染） -->
+<div id="statsView" style="display:none"></div>
+
+<!-- 页脚说明 -->
+<div id="footer-note">数据存于腾讯云开发（CloudBase）后端，按类型一条文档；云端不可达时自动回退读取本地快照 <code>source/media/data/*.json</code>。<br>维护流程：点「管理」→ 口令解锁 → 添加/编辑（改动先存本机草稿）→ 点「☁️ 提交」推送到云端，访客即刻可见。<br>🔒 仅自己可见的条目在浏览器里加密后才上传，云端只存密文，只有输入主人口令才能解开。</div>
+
+<!-- 第三方依赖：marked Markdown 解析 -->
+<script src="vendor/marked.js?v=20261002a"></script>
+<!-- 图表库：统计 Tab 用，本地化不走 CDN -->
+<script src="vendor/echarts.min.js?v=20261002a"></script>
+<!-- 公共件：secrets.js 必须先于 auth.js（auth 依赖它做口令派生） -->
+<script src="../_lib/secrets.js?v=20261002a"></script>
+<script src="../_lib/auth.js?v=20261002a"></script>
+<script src="app.js?v=20261002a"></script>
+</body>
+</html>

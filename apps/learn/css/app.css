@@ -1,0 +1,1086 @@
+/* ============================================================
+   学习库 · 布局与组件
+   视觉语言学 study-desk-ref；结构上把「启动器」升级为「工作台」
+   ============================================================ */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0; padding: 0;
+  overscroll-behavior-x: contain;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--brand-strong); }
+button { font-family: inherit; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+
+/* ============================================================
+   顶栏
+   ============================================================ */
+.topbar {
+  height: var(--layout-header-height);
+  padding: 0 var(--layout-content-pad);
+  display: flex; align-items: center; gap: var(--space-3);
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-card);
+  position: sticky; top: 0; z-index: 60;
+}
+.topbar .logo {
+  font-size: var(--fs-h2); font-weight: 700; letter-spacing: 1px;
+  white-space: nowrap; display: flex; align-items: center; gap: 6px;
+}
+.topbar .logo .logo-sub { color: var(--text-muted); font-weight: 500; font-size: var(--fs-small); }
+.topbar .sp { flex: 1; }
+.topbar .badge {
+  background: var(--bg-success); color: var(--text-primary);
+  border-radius: var(--radius-pill); padding: 4px 10px;
+  font-size: var(--fs-mini); white-space: nowrap;
+}
+.topbar .tbtn {
+  border: 1px solid var(--border-soft); background: var(--bg-card);
+  color: var(--text-primary); border-radius: var(--radius-sm);
+  padding: 7px 12px; font-size: var(--fs-small); cursor: pointer;
+}
+.topbar .tbtn:hover { border-color: var(--brand-primary); color: var(--brand-strong); }
+/* 顶栏里既可能是 <button> 也可能是 <a>（2026-10-28 加的「回博客」），
+   <a> 天生带下划线和行内盒子，这里统一成按钮外观。 */
+.topbar a.tbtn { text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+.topbar .tbtn .tbtn-txt { font-size: var(--fs-small); }
+
+/* ============================================================
+   骨架：侧栏 + 内容
+   ============================================================ */
+.app {
+  display: grid;
+  grid-template-columns: var(--layout-nav-width) 1fr;
+  min-height: calc(100vh - var(--layout-header-height));
+}
+
+.sidenav {
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-soft);
+  padding: var(--space-5) var(--space-3);
+  position: sticky; top: var(--layout-header-height);
+  height: calc(100vh - var(--layout-header-height));
+  overflow-y: auto;
+  /* flex column 是为了让底部的「回到博客」能被 margin-top:auto 推到最下
+     （2026-10-28）。导航项本身都是块级/flex 子元素，改成列布局不影响它们。 */
+  display: flex; flex-direction: column;
+}
+.sidenav h3 {
+  margin: 0 var(--space-3) var(--space-3);
+  font-size: var(--fs-mini); letter-spacing: 1px; text-transform: uppercase;
+  color: var(--text-muted); font-weight: 600;
+}
+.sidenav ul { list-style: none; padding: 0; margin: 0 0 var(--space-5); }
+.sidenav a {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: 10px var(--space-3); border-radius: var(--radius-md);
+  color: var(--text-primary); text-decoration: none;
+  font-size: var(--fs-body); margin-bottom: 4px;
+  transition: background .15s ease;
+}
+.sidenav a:hover { background: var(--bg-card-soft); }
+.sidenav a.active { background: var(--bg-brand-soft); color: var(--brand-strong); font-weight: 600; }
+.sidenav .ico { font-size: 18px; width: 24px; text-align: center; flex: none; }
+.sidenav .nav-badge {
+  margin-left: auto; background: var(--bg-warn); color: var(--warn);
+  border-radius: var(--radius-pill); padding: 1px 7px;
+  font-size: var(--fs-mini); font-family: var(--font-num);
+}
+
+/* 侧栏底部的出口（回到博客）。2026-10-28 加 —— 之前从学习库回博客只能
+   在地址栏手敲域名或者后退好几次。
+   margin-top:auto 配合 .sidenav 的 flex column，把它压到底部；内容超长时
+   自动失效（跟着列表往下走），不会盖住最后一个导航项。 */
+.nav-back {
+  margin-top: auto; padding-top: var(--space-3);
+  border-top: 1px solid var(--border-soft);
+}
+.nav-back a { color: var(--text-secondary); }
+.nav-back a:hover { color: var(--brand-strong); background: var(--bg-card-soft); }
+
+/* ============================================================
+   侧栏收起（用户 2026-10-16：能往左缩，把右边的台子让大）
+   ------------------------------------------------------------
+   做法：整个布局宽度是 var(--layout-nav-width) 驱动的，
+   所以只要在 body 上覆盖这个变量 + 隐藏文字，就一行 CSS 换宽度。
+   同时把内容最大宽从 960 放到 1320 —— 否则「缩了侧栏但右边没变大」。
+   ============================================================ */
+.app { transition: grid-template-columns .18s ease; }
+.sidenav { transition: padding .18s ease; }
+
+body.nav-collapsed {
+  --layout-nav-width: 64px;
+  --layout-content-max: 1320px;
+}
+
+.nav-head { display: flex; align-items: center; gap: var(--space-2); margin: 0 var(--space-3) var(--space-3); }
+.sidenav .nav-head h3 { margin: 0; flex: 1; min-width: 0; }
+.nav-toggle {
+  flex: none; width: 26px; height: 26px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-soft); background: var(--bg-card);
+  color: var(--text-secondary); border-radius: var(--radius-sm);
+  cursor: pointer; font-size: 15px; line-height: 1;
+}
+.nav-toggle:hover { border-color: var(--brand-primary); color: var(--brand-strong); }
+.nav-toggle:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 1px; }
+
+body.nav-collapsed .sidenav { padding-left: var(--space-2); padding-right: var(--space-2); }
+body.nav-collapsed .nav-head { margin: 0 0 var(--space-3); justify-content: center; }
+body.nav-collapsed .sidenav .nav-head h3 { display: none; }
+body.nav-collapsed .sidenav a { justify-content: center; gap: 0; padding: 10px 0; position: relative; }
+body.nav-collapsed .sidenav a .label { display: none; }
+body.nav-collapsed .sidenav .ico { width: auto; font-size: 20px; }
+body.nav-collapsed .sidenav .nav-badge {
+  position: absolute; top: 1px; right: 4px; margin: 0; padding: 0 5px; font-size: 9px;
+}
+
+.content { padding: var(--space-5) var(--layout-content-pad); min-width: 0; }
+.content-inner { max-width: var(--layout-content-max); transition: max-width .18s ease; }
+
+.page-title { font-size: var(--fs-h1); margin: 0 0 var(--space-2); font-weight: 700; }
+.page-subtitle { margin: 0 0 var(--space-5); color: var(--text-secondary); font-size: var(--fs-small); }
+
+/* ============================================================
+   看板组件（学 workspace-ref 的进度看板 —— 用户 2026-10-16 指定）
+   ============================================================ */
+
+/* ---------- 环形进度（SVG donut）----------
+   做法：两个同心圆，底色圆 + 进度圆用 stroke-dasharray/offset 画出弧长，
+   整体 transform:rotate(-90deg) 让起点回到 12 点方向。纯 SVG，零依赖。 */
+.ring-wrap { display: flex; gap: var(--space-4); align-items: center; margin-bottom: var(--space-4); }
+.ring { position: relative; width: 96px; height: 96px; flex: none; }
+.ring svg { transform: rotate(-90deg); display: block; }
+.ring .pct {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+}
+.ring .pct b { font-size: 20px; line-height: 1.1; font-family: var(--font-num); font-weight: 800; }
+.ring .pct span { font-size: 10px; color: var(--text-muted); }
+.ring-stats { flex: 1; min-width: 0; }
+
+.stat-line {
+  display: flex; align-items: center; gap: 6px;
+  font-size: var(--fs-small); color: var(--text-secondary);
+  margin-bottom: 6px; flex-wrap: wrap;
+}
+.stat-line:last-child { margin-bottom: 0; }
+.stat-line b { color: var(--text-primary); font-family: var(--font-num); }
+.stat-line .ico { flex: none; font-size: 13px; }
+
+/* 提前 / 拖后 */
+.eta-ahead { color: var(--ok); font-weight: 700; }
+.eta-behind { color: var(--danger); font-weight: 700; }
+.streak-flame { color: #F97316; font-weight: 700; }
+
+/* ---------- 四张统计卡（带彩色图标方块）---------- */
+.stat-cards {
+  display: grid; gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  margin-bottom: var(--space-5);
+}
+.stat-card {
+  display: flex; align-items: center; gap: 11px;
+  background: var(--bg-card); border: 1px solid var(--border-hair);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
+  padding: 13px 15px; min-width: 0;
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+@media (hover: hover) { .stat-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); } }
+.stat-ico {
+  width: 36px; height: 36px; border-radius: 11px; flex: none;
+  display: grid; place-items: center; font-size: 17px;
+}
+.stat-text { display: flex; flex-direction: column; min-width: 0; }
+.stat-num { font-size: 19px; font-weight: 800; line-height: 1.3; font-family: var(--font-num); }
+.stat-lbl { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- 看板卡片网格 ---------- */
+.board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(292px, 1fr)); gap: var(--space-4); }
+.board-card {
+  background: var(--bg-card); border: 1px solid var(--border-hair);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
+  padding: var(--space-4);
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+@media (hover: hover) { .board-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); } }
+.board-card.is-done { background: #F2FAF5; border-color: #B7DFC6; }
+.board-card.is-behind { border-color: #EBC7C3; }
+/* 归档卡：虚线边 + 去饱和，一眼看出「它是历史，不是在做的」。
+   ⚠️ 不用 opacity 整体压暗 —— 文字对比度会掉到读不清，归档的目标也得看得明白。 */
+.board-card.is-archived {
+  background: var(--bg-card-soft);
+  border-style: dashed; border-color: var(--border-soft);
+  box-shadow: none;
+}
+.board-card.is-archived .ring svg { filter: grayscale(.65); opacity: .8; }
+
+.board-head { display: flex; align-items: center; gap: 8px; margin-bottom: var(--space-3); }
+.badge { font-size: var(--fs-mini); font-weight: 700; padding: 3px 8px; border-radius: var(--radius-pill); flex: none; }
+.goal-dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.goal-name { font-weight: 700; font-size: var(--fs-h3); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 「预案」浅底框：把「如果障碍，我就对策」连成一句话读出来 */
+.plan-line-board {
+  font-size: 12px; color: var(--text-secondary);
+  background: var(--bg-card-soft); border-radius: 10px;
+  padding: 8px 10px; margin-bottom: 10px; line-height: 1.55;
+}
+.plan-line-board b { color: var(--brand-strong); }
+.plan-line-board .ob { color: var(--text-primary); }
+
+/* 看板分区标题（如「已达成」） */
+.board-sec-title {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 8px;
+  font-size: 14.5px; font-weight: 700; color: var(--text-secondary);
+  margin: 10px 0 0; padding-top: var(--space-4);
+  border-top: 1.5px dashed var(--border-soft);
+}
+.board-sec-title .cnt {
+  background: var(--bg-success); color: var(--ok);
+  border-radius: var(--radius-pill); padding: 1px 9px; font-size: 12px; font-weight: 700;
+}
+
+/* 最近记录行 */
+.feed-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--border-soft); }
+.feed-row:last-child { border-bottom: none; }
+.feed-dot { width: 9px; height: 9px; border-radius: 99px; flex: none; }
+.feed-main { flex: 1; min-width: 0; font-size: var(--fs-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-date { font-size: 12px; color: var(--text-muted); flex: none; font-family: var(--font-num); }
+.recent-logs { border-top: 1px dashed var(--border-soft); padding-top: 10px; margin-top: var(--space-1); }
+
+/* 本周节奏七格（学 workspace-ref 的 rhythm） */
+.rhythm { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.rhythm-day { text-align: center; padding: 8px 2px; border-radius: 10px; background: var(--bg-card-soft); }
+.rhythm-day .dl { font-size: 11px; color: var(--text-muted); }
+.rhythm-day .dd { font-size: 15px; font-weight: 800; margin-top: 1px; line-height: 1.35; color: var(--text-muted); font-family: var(--font-num); }
+.rhythm-day .dm { font-size: 10.5px; color: var(--text-muted); min-height: 14px; }
+.rhythm-day.hit { background: var(--bg-brand-soft); }
+.rhythm-day.hit .dd { color: var(--brand-strong); }
+.rhythm-day.today { outline: 2px solid rgba(127, 176, 105, .5); outline-offset: -2px; }
+.rhythm-day.future { opacity: .45; }
+
+/* 卡片统一换成「淡描边 + 双层阴影」 */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-hair);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  box-shadow: var(--shadow-card);
+  margin-bottom: var(--space-5);
+}
+
+.card > h2 { margin: 0 0 var(--space-3); font-size: var(--fs-h2); display: flex; align-items: center; gap: 8px; }
+.card .meta { color: var(--text-secondary); font-size: var(--fs-small); margin: 0 0 var(--space-3); }
+
+.grid { display: grid; gap: var(--space-4); }
+.grid.c2 { grid-template-columns: repeat(2, 1fr); }
+.grid.c3 { grid-template-columns: repeat(3, 1fr); }
+.grid.c4 { grid-template-columns: repeat(4, 1fr); }
+
+/* 仪表盘三卡（学 study-desk 的 dash-grid） */
+.dash-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); margin-bottom: var(--space-5); }
+.dash-grid .card { margin-bottom: 0; }
+.dash-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+.dash-head h2 { margin: 0; font-size: var(--fs-h3); font-weight: 600; }
+.icon-circle {
+  width: 48px; height: 48px; border-radius: 50%; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px; background: var(--bg-accent);
+}
+.big-num { font-size: 30px; font-family: var(--font-num); font-weight: 700; line-height: 1.1; }
+.big-num small { font-size: var(--fs-small); font-weight: 400; color: var(--text-secondary); margin-left: 3px; }
+.stat-sub { color: var(--text-secondary); font-size: var(--fs-small); margin-top: 2px; }
+
+/* 统计条（学 study-desk 的 stat-strip） */
+.stat-strip { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: var(--space-4); }
+.stat-strip .cell {
+  flex: 1; min-width: 118px;
+  background: var(--bg-card-soft); border-radius: var(--radius-md);
+  padding: 10px var(--space-4);
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: var(--fs-small); color: var(--text-secondary);
+}
+.stat-strip .cell b { font-family: var(--font-num); color: var(--brand-strong); font-size: 16px; }
+
+/* ============================================================
+   任务清单行（学 study-desk 的 todo）
+   ============================================================ */
+.todo {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px dashed var(--border-soft);
+}
+.todo:last-of-type { border-bottom: none; }
+.todo .left { display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0; }
+.todo .name { font-size: var(--fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo .right { display: flex; align-items: center; gap: var(--space-3); flex: none; }
+.todo.clickable { cursor: pointer; border-radius: var(--radius-md); padding-left: var(--space-3); padding-right: var(--space-3); margin: 0 calc(var(--space-3) * -1); }
+.todo.clickable:hover { background: var(--bg-card-soft); }
+
+/* 错题本行尾的「问 AI」按钮：整行是跳转热区，这个按钮要能在里面被点中，
+   所以给它一个明确的边界（不然看着像装饰，不敢点）。 */
+.ask-inline { flex: none; padding: 5px 9px; line-height: 1; }
+.ask-inline:hover { border-color: var(--brand-primary); }
+
+.pill {
+  padding: 2px 10px; border-radius: var(--radius-pill);
+  font-size: var(--fs-mini); white-space: nowrap; flex: none;
+  background: var(--bg-accent); color: var(--info);
+}
+.pill.green { background: var(--bg-success); color: var(--ok); }
+.pill.warn  { background: var(--bg-warn);    color: var(--warn); }
+.pill.danger{ background: var(--bg-danger);  color: var(--danger); }
+.pill.blue  { background: var(--bg-accent);  color: var(--info); }
+.pill.grey  { background: var(--bg-card-soft); color: var(--text-secondary); }
+
+/* 进度条 */
+.bar { height: 8px; background: var(--bg-card-soft); border-radius: var(--radius-pill); overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--brand-primary); border-radius: var(--radius-pill); transition: width .3s ease; }
+.bar.thin { height: 5px; }
+.bar > i.warn { background: var(--brand-accent); }
+.bar > i.danger { background: var(--brand-danger); }
+
+/* ============================================================
+   按钮
+   ============================================================ */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border: none; border-radius: var(--radius-sm);
+  padding: 10px 18px; font-family: inherit; font-size: var(--fs-body);
+  cursor: pointer; transition: background .15s ease, box-shadow .15s ease;
+  background: var(--bg-card-soft); color: var(--text-primary); text-decoration: none;
+}
+.btn:active { transform: translateY(1px); }
+.btn-primary { background: var(--brand-primary); color: var(--text-inverse); }
+.btn-primary:hover { box-shadow: 0 4px 8px rgba(127, 176, 105, .3); }
+.btn-accent { background: var(--brand-accent); color: var(--text-inverse); }
+.btn-soft { background: var(--bg-accent); color: var(--text-primary); }
+.btn-ghost { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-soft); }
+.btn-ghost:hover { border-color: var(--brand-primary); }
+.btn-danger { background: var(--bg-danger); color: var(--danger); }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+.btn-sm { padding: 7px 13px; font-size: var(--fs-small); }
+.btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: var(--space-4); }
+
+/* ============================================================
+   表单
+   ============================================================ */
+.field { margin-bottom: var(--space-4); }
+.field > label { display: block; font-size: var(--fs-small); color: var(--text-secondary); margin-bottom: 6px; }
+.input, .select, .textarea {
+  width: 100%; border: 1px solid var(--border-soft); border-radius: 10px;
+  padding: 9px 12px; font-size: var(--fs-body); font-family: inherit;
+  background: var(--bg-card); color: var(--text-primary);
+}
+/* ⚠️ 输入框字号固定 16px：**iOS Safari 在字体 < 16px 时聚焦会自动放大页面**，
+   而用户主要在 iPad 上刷题/编辑 —— 15px 每次点进编辑框页面都会跳一下。
+   等宽字体只在导入器那种「真在写机器可读内容」的地方保留（#impText 有自己的规则）。 */
+.input, .select, .textarea { font-size: 16px; }
+.textarea { min-height: 84px; resize: vertical; line-height: 1.75; }
+/* 自适应高度的框：高度由 JS 按内容算，所以把手动 resize 关掉（否则两种机制打架） */
+.textarea.auto { resize: none; overflow-y: hidden; }
+/* 编辑器里的 markdown 预览块：内容可能很长（带表格），限高后内部滚 */
+.field-prev { margin-top: 8px; max-height: 46vh; overflow: auto; }
+.textarea.mono { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.input:focus, .select:focus, .textarea:focus { outline: 2px solid var(--brand-primary); outline-offset: 1px; }
+.field-row { display: grid; gap: var(--space-3); grid-template-columns: repeat(2, 1fr); }
+.field-row.c3 { grid-template-columns: repeat(3, 1fr); }
+.hint { font-size: var(--fs-small); color: var(--text-secondary); line-height: 1.7; }
+.hint-inline { font-size: var(--fs-mini); color: var(--text-muted); }
+
+/* 单选/复选（按钮式 chip） */
+.chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  padding: 7px 14px; border-radius: var(--radius-pill);
+  background: var(--bg-card-soft); border: 1px solid var(--border-soft);
+  font-size: var(--fs-small); cursor: pointer; user-select: none;
+  color: var(--text-secondary);
+}
+.chip:hover { border-color: var(--brand-primary); }
+.chip.on { background: var(--brand-primary); color: var(--text-inverse); border-color: var(--brand-primary); }
+.chip.dis { opacity: .4; cursor: not-allowed; }
+
+/* ============================================================
+   分页器（替换「每 20 题一个 chip」的长条）
+   ------------------------------------------------------------
+   句子库 747 道 → 38 个 chip，比整块筛选区还高。改成一行控件：
+   ‹ 上一页　第 [3] / 38 页　下一页 ›　1–20 共 747 道
+   ============================================================ */
+.pager {
+  display: flex; align-items: center; gap: var(--space-3);
+  flex-wrap: wrap; margin-bottom: var(--space-4);
+}
+.pager .btn:disabled { opacity: .38; cursor: not-allowed; }
+.pager-now {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: var(--fs-small); color: var(--text-secondary);
+}
+.pager-jump {
+  width: 54px; text-align: center; padding: 5px 6px;
+  border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+  background: var(--bg-card); color: var(--text-primary);
+  font-family: var(--font-num); font-size: var(--fs-small);
+}
+.pager-jump:focus { outline: none; border-color: var(--brand-primary); }
+
+/* 手机端抽屉的两个零件：汉堡按钮 + 遮罩 —— 桌面端一律不显示 */
+.nav-burger, .nav-scrim { display: none; }
+
+/* 标签 */
+.tag {
+  display: inline-block; padding: 2px 9px; margin: 0 6px 6px 0;
+  border-radius: var(--radius-pill); font-size: var(--fs-mini);
+  background: var(--bg-card-soft); border: 1px solid var(--border-soft);
+  color: var(--text-secondary);
+}
+
+/* ============================================================
+   表格
+   ============================================================ */
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.tbl th, .tbl td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border-soft); }
+.tbl th { color: var(--text-muted); font-weight: 600; font-size: var(--fs-mini); text-transform: uppercase; letter-spacing: .5px; }
+.tbl tr:last-child td { border-bottom: none; }
+.tbl td.num, .tbl th.num { text-align: right; font-family: var(--font-num); }
+
+/* ============================================================
+   热力图（学 workspace-ref 的 heat-grid）
+   ============================================================ */
+.heat-days {
+  display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+  font-size: 10.5px; color: var(--text-muted); text-align: center; margin-bottom: 3px;
+}
+.heat-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.heat-cell { height: 15px; border-radius: 4px; background: #EEF0F6; }
+.heat-cell.l1 { background: rgba(127, 176, 105, .28); }
+.heat-cell.l2 { background: rgba(127, 176, 105, .50); }
+.heat-cell.l3 { background: rgba(127, 176, 105, .74); }
+.heat-cell.l4 { background: var(--brand-primary); }
+.heat-cell.today { outline: 2px solid rgba(61, 74, 62, .38); outline-offset: -1px; }
+.heat-cell.future { background: transparent; border: 1px dashed var(--border-soft); }
+.heat-legend { display: flex; align-items: center; gap: 4px; justify-content: flex-end; margin-top: 10px; font-size: var(--fs-mini); color: var(--text-muted); }
+.heat-legend .heat-cell { width: 11px; height: 11px; }
+
+/* 手写 SVG 柱状图 */
+.chart-wrap { overflow-x: auto; }
+.chart-wrap svg { display: block; }
+
+/* ============================================================
+   列表 / 空态
+   ============================================================ */
+.empty {
+  padding: var(--space-6) var(--space-4); text-align: center;
+  color: var(--text-muted); font-size: var(--fs-small);
+  background: var(--bg-card-soft); border-radius: var(--radius-md);
+}
+
+/* ============================================================
+   练习视图（沿用已确认的交互）
+   ============================================================ */
+.practice-top { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); font-size: var(--fs-small); color: var(--text-secondary); flex-wrap: wrap; }
+.practice-top .bar { flex: 1; min-width: 80px; }
+.qcard { background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); padding: var(--space-5); min-height: 320px; display: flex; flex-direction: column; box-shadow: var(--shadow-card); }
+.qmeta { font-size: var(--fs-mini); color: var(--text-muted); margin-bottom: var(--space-4); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.qtype { color: var(--brand-strong); background: var(--bg-brand-soft); border-radius: var(--radius-pill); padding: 2px 10px; font-size: var(--fs-mini); }
+.qstem { font-family: var(--font-serif); font-size: 21px; line-height: 1.75; padding: 4px 0 var(--space-4); }
+.qstem.center { text-align: center; }
+/* ⚠️ 必须 inline-block，不能只写 inline（2026-10-23 实测修）：
+   `U.md()` 返回的永远是**块级** <p>（表格/列表也是块级），而 inline 元素的背景
+   只画在行盒上，盖不住块级子元素占的区域 —— 结果是遮罩塌成「行首/行尾两根细竖条」，
+   答案一眼看过去像"排版坏了"，而不是"被盖住了"。所有记忆题的遮罩一直是这个状态。
+   inline-block 让它变成原子块，背景才能完整包住内部的 <p>。
+   下面那条 .mask > p 的 margin 归零是配套的：<p> 自带上下 margin 会把墨块撑高。 */
+.mask { display: inline-block; background: var(--text-primary); color: transparent; border-radius: 3px; cursor: pointer; user-select: none; padding: 0 6px; }
+.mask > p { margin: 0; }
+.mask.open { background: transparent; color: inherit; }
+.masknote { font-size: var(--fs-mini); color: var(--text-muted); margin-top: 6px; }
+.qanswer { font-family: var(--font-serif); font-size: 19px; line-height: 1.8; color: var(--text-secondary); border-top: 1px dashed var(--border-soft); margin-top: var(--space-3); padding-top: var(--space-3); }
+.qanswer .lbl { font-family: var(--font-sans); font-size: var(--fs-mini); color: var(--text-muted); display: block; margin-bottom: 6px; }
+
+.opts { display: grid; gap: 10px; }
+.opt {
+  display: flex; align-items: flex-start; gap: 11px; padding: 13px 15px;
+  background: var(--bg-card-soft); border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md); font-size: 15px; line-height: 1.6;
+  text-align: left; font-family: inherit; color: var(--text-primary); cursor: pointer;
+}
+.opt:hover { border-color: var(--brand-primary); }
+.opt .k { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--text-muted); display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--text-muted); }
+.opt.on { border-color: var(--brand-primary); background: var(--bg-brand-soft); }
+.opt.on .k { background: var(--brand-primary); color: #fff; border-color: var(--brand-primary); }
+.opt.right { border-color: #9CC48B; background: var(--bg-success); }
+.opt.right .k { background: var(--brand-primary); color: #fff; border-color: var(--brand-primary); }
+.opt.wrong { border-color: var(--brand-danger); background: var(--bg-danger); }
+.opt.wrong .k { background: var(--brand-danger); color: #fff; border-color: var(--brand-danger); }
+.opt.locked { cursor: default; }
+
+.blanks { display: grid; gap: var(--space-3); }
+.blank label { display: block; font-size: var(--fs-small); color: var(--text-secondary); margin-bottom: 5px; }
+.blank input { width: 100%; font-family: var(--font-serif); font-size: 18px; padding: 10px 13px; color: var(--text-primary); background: var(--bg-card-soft); border: 1px solid var(--border-soft); border-radius: var(--radius-md); }
+.blank input:focus { outline: 2px solid var(--brand-primary); outline-offset: 1px; }
+.blank input.right { border-color: #9CC48B; }
+.blank input.wrong { border-color: var(--brand-danger); }
+.bans { font-size: var(--fs-small); color: var(--ok); margin-top: 5px; }
+.bans.bad { color: var(--danger); }
+
+.verdict { font-size: var(--fs-small); padding: 11px 14px; border-radius: var(--radius-md); margin-top: var(--space-4); line-height: 1.7; }
+.verdict.ok { background: var(--bg-success); color: var(--ok); }
+.verdict.bad { background: var(--bg-danger); color: var(--danger); }
+.verdict .exp { display: block; color: var(--text-secondary); margin-top: 6px; }
+
+.rates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-top: 10px; }
+.rate {
+  font-family: inherit; font-size: var(--fs-small); padding: 11px 6px; cursor: pointer;
+  border-radius: var(--radius-md); background: var(--bg-card-soft);
+  border: 1px solid var(--border-soft); color: var(--text-primary); line-height: 1.5;
+}
+.rate small { display: block; font-size: var(--fs-mini); color: var(--text-muted); margin-top: 3px; }
+.rate:hover { border-color: var(--brand-primary); }
+.rate.picked { background: var(--brand-primary); color: #fff; border-color: var(--brand-primary); }
+.rate.picked small { color: rgba(255,255,255,.82); }
+.ratelabel { font-size: var(--fs-small); color: var(--text-secondary); margin-top: var(--space-4); }
+
+/* S/D/R 三元组 */
+.sdr {
+  display: inline-block; font-size: var(--fs-mini); color: var(--text-secondary);
+  background: var(--bg-card-soft); border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill); padding: 1px 9px; margin-left: 6px;
+  font-family: var(--font-num); cursor: help;
+}
+.sdr b { font-weight: 700; color: var(--text-muted); margin-right: 3px; }
+.sdr.r-low { color: var(--danger); }
+.sdr.r-mid { color: var(--warn); }
+.sdr.r-hi  { color: var(--ok); }
+
+.qfootbar { display: flex; gap: 10px; margin-top: var(--space-5); align-items: center; flex-wrap: wrap; border-top: 1px solid var(--border-soft); padding-top: var(--space-4); }
+
+/* 笔记块 */
+.note {
+  background: var(--bg-warn); border-radius: var(--radius-md);
+  padding: 12px 14px; margin-top: var(--space-4); font-size: var(--fs-small); line-height: 1.75;
+}
+.note .nh { font-size: var(--fs-mini); color: var(--warn); margin-bottom: 7px; display: flex; align-items: center; gap: 8px; }
+.note .nh .sp { flex: 1; }
+.note .nh button { font-family: inherit; font-size: var(--fs-mini); padding: 2px 8px; cursor: pointer; background: transparent; border: 1px solid var(--border-soft); color: var(--text-secondary); border-radius: var(--radius-pill); }
+.note .md p { margin: .4em 0; }
+.note .md ul, .note .md ol { margin: .4em 0; padding-left: 1.4em; }
+.note .md code { font-size: .92em; background: rgba(255,255,255,.7); padding: 1px 4px; border-radius: 3px; font-family: ui-monospace, Consolas, monospace; }
+.note .md h4 { margin: .6em 0 .3em; }
+.note .md blockquote { margin: .5em 0; padding-left: 10px; border-left: 2px solid var(--border-strong); color: var(--text-secondary); }
+
+/* ============================================================
+   Markdown 的块级元素（题干 / 答案 / 解析 / 笔记共用）
+   ------------------------------------------------------------
+   2026-10-16：题干从 `U.esc`（纯转义）改成走 `U.md` —— 用户题库里 AI 生成的内容
+   大量用表格（进度网络图工期表、EAC 计算表）和嵌套列表（组织结构），
+   纯转义会把 `| 活动 | 工期 |`、`**图**` 原样显示出来。
+   ⚠️ 表格**必须能横向滚**：375px 手机放不下「活动/工期/前置」这种表，
+      不滚就会把卡片撑破 → 整页横向溢出（`html` 上有 overflow-x 相关规则，
+      真溢出了会连带影响手势）。所以 `U.md` 输出的是 `.md-tbl > table` 两层。
+   ⚠️ 单元格一律 nowrap：表格保持自然宽度、由外层滚；
+      让窄单元格换行会变成一列一列的三行小字，反而读不了。
+   ============================================================ */
+.md-tbl {
+  overflow-x: auto; -webkit-overflow-scrolling: touch; margin: .6em 0;
+  /* 表格滑到头时不要把横滑「传染」给页面（否则可能触发浏览器级的前进/后退） */
+  overscroll-behavior-x: contain;
+  /* ⚠️ 显式声明允许横向平移：祖先（.qcard）如果哪天又被加上 touch-action: pan-y，
+     这一条能保住表格还能滚 —— 别删。 */
+  touch-action: pan-x pan-y;
+}
+.md-tbl table { border-collapse: collapse; font-size: var(--fs-small); }
+.md-tbl th, .md-tbl td {
+  border: 1px solid var(--border-soft); padding: 5px 10px;
+  white-space: nowrap; text-align: left;
+}
+.md-tbl th { background: var(--bg-card-soft); font-weight: 600; }
+.md-tbl tbody tr:nth-child(even) td { background: var(--bg-card-soft); }
+
+/* 题干里的块级元素：`U.esc` 时代只有一行文本，接上 U.md 之后要收一下间距与对齐 */
+.qstem p { margin: 0 0 .45em; }
+.qstem p:last-child { margin-bottom: 0; }
+.qstem ul, .qstem ol { margin: .3em 0 .5em; padding-left: 1.35em; text-align: left; }
+.qstem li { margin: .15em 0; line-height: 1.6; }
+.qstem h4 { margin: .45em 0 .25em; font-size: 1em; }
+.qstem code {
+  font-family: ui-monospace, Consolas, monospace; font-size: .88em;
+  padding: 1px 4px; border-radius: 3px; background: var(--bg-card-soft);
+}
+/* 列表与表格**一律左对齐**：题干（记忆题）是居中的，但把列表/表格也居中会很难读 */
+.qstem ul, .qstem ol, .qstem .md-tbl, .qstem h4 { text-align: left; }
+/* 题干正文字号偏大（21px），表格跟它同级会挤爆 → 表格自己小一号 */
+.qstem .md-tbl table { font-size: var(--fs-mini); }
+
+/* 结果页 */
+.score { text-align: center; padding: var(--space-5) 0 var(--space-4); }
+.score .p { font-size: 50px; font-family: var(--font-num); font-weight: 700; line-height: 1; color: var(--brand-strong); }
+.score .l { font-size: var(--fs-small); color: var(--text-muted); margin-top: 8px; letter-spacing: 1px; }
+.resitem { display: flex; gap: var(--space-3); align-items: flex-start; padding: 11px 0; border-bottom: 1px solid var(--border-soft); font-size: var(--fs-small); line-height: 1.6; }
+.resitem:last-child { border-bottom: none; }
+.resitem .mk { flex: none; width: 20px; height: 20px; border-radius: 50%; font-size: 12px; color: #fff; display: flex; align-items: center; justify-content: center; }
+.resitem .mk.ok { background: var(--brand-primary); }
+.resitem .mk.bad { background: var(--brand-danger); }
+.resitem .mk.skp { background: var(--text-muted); }
+.resitem .tx { flex: 1; min-width: 0; }
+.resitem .tx .a { color: var(--text-muted); font-size: var(--fs-mini); margin-top: 3px; }
+
+/* ============================================================
+   弹窗 / 提示
+   ============================================================ */
+.modal { position: fixed; inset: 0; z-index: 200; background: rgba(61, 74, 62, .42); display: flex; align-items: center; justify-content: center; padding: var(--space-4); }
+.modal[hidden] { display: none; }
+.mbox { background: var(--bg-card); border-radius: var(--radius-lg); width: 100%; max-width: 640px; max-height: 88vh; display: flex; flex-direction: column; box-shadow: var(--shadow-pop); }
+.mhead { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); border-bottom: 1px solid var(--border-soft); }
+.mhead b { font-size: var(--fs-h3); }
+.mhead .sp { flex: 1; }
+.mhead button { font-family: inherit; font-size: var(--fs-small); padding: 5px 11px; cursor: pointer; background: transparent; border: 1px solid var(--border-soft); color: var(--text-primary); border-radius: var(--radius-sm); }
+.mbody { padding: var(--space-4); overflow: auto; flex: 1; }
+.mfoot { display: flex; gap: 10px; padding: var(--space-4); border-top: 1px solid var(--border-soft); align-items: center; }
+.mfoot .sp { flex: 1; }
+
+.app-toast {
+  position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%) translateY(20px);
+  background: rgba(61, 74, 62, .94); color: #fff;
+  padding: 10px 22px; border-radius: var(--radius-pill);
+  font-size: var(--fs-small); opacity: 0; transition: all .3s ease;
+  z-index: 300; pointer-events: none; max-width: 86vw; text-align: center;
+}
+.app-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ============================================================
+   「有新版本」提示条
+   ------------------------------------------------------------
+   手机上的标签页会挂很久（切出去问 AI、切回来接着刷），期间发的新版本它一直不知道。
+   2026-10-16 用户就因此报了个"假 bug"（手机上找不到按钮 —— 其实是旧代码）。
+   位置放在 toast 上方（toast 在 bottom:32px），两者可能同时出现。
+   ============================================================ */
+.ver-bar {
+  position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%);
+  z-index: 400; display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 24px);
+  background: rgba(61, 74, 62, .96); color: #fff;
+  padding: 8px 10px 8px 16px; border-radius: var(--radius-pill);
+  font-size: var(--fs-small); box-shadow: 0 6px 20px rgba(0, 0, 0, .22);
+}
+.ver-bar button {
+  flex: none; border: none; cursor: pointer;
+  background: var(--brand-primary); color: #fff;
+  padding: 6px 12px; border-radius: var(--radius-pill);
+  font-size: var(--fs-mini); font-family: inherit;
+}
+.ver-bar .ver-x {
+  background: transparent; color: rgba(255, 255, 255, .75); padding: 6px 4px; font-size: var(--fs-body);
+}
+
+/* 步骤条 */
+.steps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--fs-mini); color: var(--text-muted); }
+.steps .step { padding: 3px 10px; border-radius: var(--radius-pill); background: var(--bg-card-soft); }
+.steps .step.on { background: var(--bg-brand-soft); color: var(--brand-strong); font-weight: 600; }
+
+/* ============================================================
+   响应式
+   ============================================================ */
+@media (max-width: 1023px) {
+  .app { grid-template-columns: var(--layout-nav-width-tablet) 1fr; }
+  .sidenav a { font-size: var(--fs-small); }
+  .sidenav .ico { font-size: 16px; }
+  .dash-grid { grid-template-columns: 1fr; }
+  .grid.c3, .grid.c4 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 768px) {
+  /* ============================================================
+     手机端：侧栏从「固定 68px 图标栏」改成**覆盖式抽屉**
+     ------------------------------------------------------------
+     原来这里是 `grid-template-columns: 68px 1fr` —— 内容区永远被切掉一条，
+     而且同一段里写了 `.nav-toggle { display: none }`，**把收起按钮自己藏了**
+     → 既关不掉也躲不开（用户 2026-10-16 反馈：侧栏挡住内容、无法关闭）。
+     现在：默认整条移出屏幕外，点顶栏 ☰ 滑进来，点遮罩 / 点某个导航项就收回。
+     全部包在这个媒体查询里 —— **桌面端布局一行都不受影响**。 */
+  .app { grid-template-columns: 1fr; }          /* 侧栏脱离网格，内容区独占整宽 */
+  .sidenav {
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 120;
+    width: 236px; max-width: 82vw; height: 100%;
+    transform: translateX(-100%);
+    transition: transform .22s ease;
+    padding: var(--space-5) var(--space-3);
+    border-right: 1px solid var(--border-soft);
+    overflow-y: auto;
+  }
+  body.nav-open .sidenav { transform: none; box-shadow: 0 10px 34px rgba(24, 32, 26, .22); }
+  /* 抽屉里恢复成「图标 + 文字」的正常排布（不像图标栏那样竖着挤） */
+  .sidenav h3 { display: block; }
+  .sidenav a { flex-direction: row; gap: var(--space-3); padding: 11px var(--space-3);
+               font-size: var(--fs-body); text-align: left; line-height: 1.4; }
+  .sidenav a .ico { font-size: 19px; width: 24px; }
+  .sidenav a .label { display: inline; }
+  .sidenav .nav-badge { display: inline-block; }
+  .nav-toggle { display: none; }                /* 抽屉靠遮罩关，不需要「收起」按钮 */
+
+  .nav-burger { display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
+  .nav-scrim {
+    display: block; position: fixed; inset: 0; z-index: 110;
+    background: rgba(24, 32, 26, .38);
+    opacity: 0; pointer-events: none; transition: opacity .2s ease;
+  }
+  body.nav-open .nav-scrim { opacity: 1; pointer-events: auto; }
+
+  /* 题库行：右边那排 pill 是 flex:none，会把左边挤到接近 0 宽 → 「记忆题」逐字竖排
+     （用户 2026-10-16 反馈的第三张图）。手机上让它换行：标题一行，pill 落到第二行右对齐。 */
+  .todo { flex-wrap: wrap; }
+  .todo .left { flex: 1 1 auto; min-width: 60%; }
+  .todo .right { flex: 1 1 auto; justify-content: flex-end; }
+
+  /* 分页器在手机上收紧 */
+  .pager { gap: var(--space-2); }
+  .pager .btn { padding: 7px 10px; font-size: var(--fs-mini); }
+  .pager-jump { width: 46px; }
+
+  /* ⚠️ 这一段是必须的：`body.nav-collapsed`（桌面端「收起侧栏」留下的偏好）
+     那组规则特异性比上面高（body + 3 个类），会把抽屉里的文字又藏起来 ——
+     表现是「在电脑上收过侧栏，到手机上打开抽屉只剩一堆图标」。
+     手机端不认这个状态：抽屉本来就是要隐藏的，「收起」没有意义。
+     （同特异性 + 源顺序在后 = 这里赢） */
+  body.nav-collapsed .sidenav { padding: var(--space-5) var(--space-3); }
+  body.nav-collapsed .nav-head { margin: 0 var(--space-3) var(--space-3); justify-content: flex-start; }
+  body.nav-collapsed .sidenav .nav-head h3 { display: block; }
+  body.nav-collapsed .sidenav a { justify-content: flex-start; gap: var(--space-3); padding: 11px var(--space-3); }
+  body.nav-collapsed .sidenav a .label { display: inline; }
+  body.nav-collapsed .sidenav .ico { width: 24px; font-size: 19px; }
+  body.nav-collapsed .sidenav .nav-badge {
+    position: static; margin-left: auto; padding: 1px 7px; font-size: var(--fs-mini);
+  }
+
+  html, body { overflow-x: hidden; }
+  .content { padding: var(--space-4); min-width: 0; max-width: 100%; }
+  .content > * { min-width: 0; max-width: 100%; }
+  .page-title { font-size: 20px; }
+  .page-subtitle { font-size: 12px; }
+  .card { padding: var(--space-4); }
+  .card, .stat-strip, .dash-grid, .heat-grid, .qcard { overflow-wrap: break-word; word-break: break-word; }
+  .topbar { padding: 0 var(--space-3); gap: var(--space-2); }
+  .topbar .logo { font-size: 16px; }
+  .topbar .logo .logo-sub { display: none; }
+  /* 手机上顶栏只有一条：☰ + 标题 + 🏠 + 退出。把「已登录」和按钮文字让出来
+     （2026-10-28）。390 宽实测原来放不下五个元素，会挤成两行。 */
+  .topbar .badge { display: none; }
+  .topbar .tbtn .tbtn-txt { display: none; }
+  .topbar a.tbtn { gap: 0; }
+  .grid.c2, .grid.c3, .grid.c4 { grid-template-columns: 1fr; }
+  .field-row, .field-row.c3 { grid-template-columns: 1fr; }
+  .stat-strip .cell { flex: 1 1 calc(50% - 5px); min-width: 0; }
+  .rates { grid-template-columns: repeat(2, 1fr); }
+  .todo .name { white-space: normal; }
+  .btn-row .btn { flex: 1 1 auto; }
+  .tbl { font-size: 12px; }
+  .tbl th, .tbl td { padding: 7px 6px; }
+}
+
+/* ============================================================
+   真实页面新增：登录壳 / 启动遮罩
+   ------------------------------------------------------------
+   ⚠️ 为什么要有启动遮罩：数据是异步拉的，遮罩没出现时用户会先看到一个
+      空工作台（「还没有学习目标」）再闪成真实内容。那是「加载中」被当成
+      「数据没了」的经典误报，比多等 300ms 难受得多。
+   ============================================================ */
+.boot-mask {
+  position: fixed; inset: 0; z-index: 200;
+  background: var(--bg-canvas);
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity .18s ease;
+}
+body:not(.loading) .boot-mask { display: none; }
+.boot-box { text-align: center; color: var(--text-secondary); font-size: var(--fs-small); }
+.boot-spin {
+  width: 26px; height: 26px; margin: 0 auto 12px;
+  border: 3px solid var(--border-soft); border-top-color: var(--brand-primary);
+  border-radius: 50%; animation: boot-spin .8s linear infinite;
+}
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+.boot-err {
+  margin-top: 14px; max-width: 320px; text-align: left;
+  background: var(--bg-danger); color: var(--text-primary);
+  border-radius: var(--radius-md); padding: 12px 14px; line-height: 1.6;
+}
+
+/* ---------- 登录 ---------- */
+.login-wrap {
+  position: fixed; inset: 0; z-index: 300;
+  background: var(--bg-canvas);
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--space-4);
+}
+body:not(.need-login) .login-wrap { display: none; }
+.login-card {
+  background: var(--bg-card); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card); border: 1px solid var(--border-hair);
+  padding: var(--space-6) var(--space-5); width: 100%; max-width: 340px;
+  display: flex; flex-direction: column; gap: var(--space-3);
+}
+.login-logo { font-size: var(--fs-h2); font-weight: 700; letter-spacing: 1px; }
+.login-sub { color: var(--text-muted); font-size: var(--fs-small); margin-top: -6px; }
+.login-card .input { width: 100%; }
+.login-card .btn { width: 100%; }
+.login-msg {
+  background: var(--bg-danger); color: var(--danger);
+  border-radius: var(--radius-sm); padding: 8px 10px; font-size: var(--fs-small);
+}
+.login-hint { color: var(--text-muted); font-size: var(--fs-mini); text-align: center; }
+
+/* ============================================================
+   手机端：练习卡的手势
+   ------------------------------------------------------------
+   ⚠️ 2026-10-16 变了：**`touch-action: pan-y` 已经去掉**。原来的写法是给
+   「练习卡左滑＝下一题」那个手势用的（禁掉浏览器的横向平移，手势才不被抢）。
+   但那个手势本身被删了（理由见 js/app.js 第四节的注释：误触会把题记成「不会」，
+   是**写库**动作），而 `pan-y` 留着的副作用是：
+   **`overflow-x:auto` 的宽表格在手机上根本滚不动**（祖先禁掉了横向平移，
+   浏览器原生横滚被拒）—— 用户刷题时就是"表格滚不动、一划还翻题"两头堵。
+   ⚠️ 所以：**不要为了别的手势再把 pan-y 加回来**。
+   保留的是 ②（横向越界不触发导航），它与手势无关，是防页面级横滚的。
+   ============================================================ */
+@media (max-width: 768px) {
+  .qcard .qfootbar, .qcard .rates, .qcard .btn-row { touch-action: manipulation; }
+  /* ⚠️ 底部操作栏是 `.qfootbar`（不是 .btn-row）。
+     第一版我把 44px 打在了 .btn-row 上 —— 那条规则对「下一题 / 跳过」完全没生效，
+     而按钮看着还是能点（因为浏览器给了默认高度），所以肉眼看不出来。
+     由页面自检量按钮真实高度时抓到（量出来 0px）。 */
+  .qcard .qfootbar .btn { min-height: 44px; min-width: 88px; }
+  .qcard .rates .rate { min-height: 52px; }
+}
+
+/* ============================================================
+   导入器（阶段 G）
+   ------------------------------------------------------------
+   `.mbox-wide`：导入弹窗比普通弹窗宽 —— 里面要放 JSON 输入框和
+   「第几条错在哪」的表格，640px 会把错误信息挤成两行看不下去。
+   手机端仍然退回全宽（见下方 media）。
+   ============================================================ */
+.mbox-wide { max-width: 900px; }
+/* ⚠️ 「不换行」是**导入器 JSON 框专属**的需求（JSON 一行一坨，自动换行反而看不清层级）。
+   原来这条写在 `.mono` 上 → 所有 mono 文本框都跟着不换行，
+   于是**笔记框**里打字会一直往右写、看不到前面的字（手机上尤其致命，用户 2026-10-16 报的第 3 个 bug）。
+   收窄到 id：只有导入器那个框（`#impText`）不换行，其它文本框一律正常换行。 */
+#impText {
+  font-family: ui-monospace, Consolas, Menlo, monospace;
+  font-size: 12.5px; line-height: 1.6;
+  white-space: pre; overflow-wrap: normal; overflow-x: auto;
+}
+.mbody textarea.mono { outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .12s; }
+
+.imp-block {
+  margin-top: var(--space-3); padding: 12px 14px;
+  border-radius: var(--radius-md); background: var(--bg-card-soft);
+  font-size: var(--fs-small); line-height: 1.7;
+}
+.imp-block.ok   { background: var(--bg-brand-soft); }
+.imp-block.bad  { background: var(--bg-danger); }
+.imp-block.note { background: var(--bg-warn); }
+.imp-block b.ok  { color: var(--ok); }
+.imp-block b.bad { color: var(--danger); }
+.imp-block ul { margin: 6px 0 0 18px; padding: 0; }
+.imp-block li { margin: 2px 0; }
+.imp-sum { line-height: 1.8; }
+.imp-pre {
+  margin: 8px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto;
+  background: var(--bg-card); border: 1px solid var(--border-hair);
+  border-radius: var(--radius-sm);
+  font-family: ui-monospace, Consolas, Menlo, monospace;
+  font-size: 11.5px; line-height: 1.5; white-space: pre;
+}
+.imp-block .tbl { margin-top: 8px; font-size: var(--fs-mini); }
+.imp-block .tbl th, .imp-block .tbl td { padding: 5px 8px; }
+
+@media (max-width: 768px) {
+  /* 手机上导入弹窗全屏 —— 否则键盘一弹，输入框和按钮全被挤没了 */
+  .mbox-wide { max-width: 100%; max-height: 96vh; }
+  .mbody textarea.mono { font-size: 12px; }
+  .imp-pre { max-height: 180px; font-size: 11px; }
+}
+
+/* ============================================================
+   批量管理（阶段 L）
+   ------------------------------------------------------------
+   列表 + 勾选。刻意不复用编辑页的「一道题一屏」形态 ——
+   批量这件事天生要看到一堆题才好挑。
+   ============================================================ */
+.bulk-head {
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+}
+.bulk-head-l { display: flex; align-items: baseline; gap: 4px; }
+.bulk-head-l b { font-family: var(--font-num); font-size: var(--fs-h3); color: var(--brand-strong); }
+.bulk-head-r { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+
+.bulk-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--space-4); }
+.bulk-row {
+  display: flex; align-items: flex-start; gap: var(--space-3);
+  padding: 10px var(--space-3); cursor: pointer;
+  background: var(--bg-card); border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md); transition: background .12s, border-color .12s;
+}
+.bulk-row:hover { border-color: var(--brand-primary); }
+.bulk-row.on { background: var(--bg-brand-soft); border-color: var(--brand-primary); }
+.bulk-cb { flex: none; margin-top: 3px; width: 16px; height: 16px; cursor: pointer; }
+.bulk-no {
+  flex: none; min-width: 34px; text-align: right;
+  font-family: var(--font-num); font-size: var(--fs-mini); color: var(--text-muted);
+  padding-top: 2px;
+}
+.bulk-body { min-width: 0; flex: 1; }
+.bulk-front { font-size: var(--fs-small); line-height: 1.5; overflow-wrap: break-word; }
+.bulk-tags { margin-top: 4px; }
+.bulk-tags .tag { margin: 0 4px 3px 0; }
+
+/* 手机上让操作按钮换行、别挤成一条 */
+@media (max-width: 768px) {
+  .bulk-head { align-items: flex-start; }
+  .bulk-head-r { margin-left: 0; width: 100%; }
+  .bulk-row { padding: 9px 10px; gap: 8px; }
+  /* 序号在窄屏上直接不要：它连「26px 宽 + 8px 间距」一共吃掉 34px，
+     而 390px 屏上题干本来只有 271px 一行（约 19 字，翻三五次才读完）。
+     分页器已经说明「这是第几页的第几道」，行内序号在手机上价值很低。 */
+  .bulk-no { display: none; }
+}
+
+/* ============================================================
+   朗读按钮（js/speech.js）
+   ------------------------------------------------------------
+   为什么不做成 .btn：它出现在题干、列表行、选项旁边，
+   必须是「可以忽略的小图标」而不是第三个行动按钮 —— 用 .btn 会抢走注意力。
+   读的时候只做一件事：换成品牌绿 + 呼吸，让人知道"正在读的是这个"。
+   ============================================================ */
+.spk {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none; width: 30px; height: 30px; padding: 0;
+  border: 1px solid var(--border-soft); border-radius: var(--radius-pill);
+  background: var(--bg-card); color: var(--text-secondary);
+  font-size: 14px; line-height: 1; cursor: pointer;
+  transition: border-color .15s, background .15s, transform .1s;
+  vertical-align: middle;
+}
+.spk:hover { border-color: var(--brand-primary); background: var(--bg-brand-soft); }
+.spk:active { transform: scale(.94); }
+.spk:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.spk-on {
+  border-color: var(--brand-primary); background: var(--bg-brand-soft);
+  color: var(--brand-strong);
+  animation: spkBreath 1s ease-in-out infinite;
+}
+@keyframes spkBreath {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(127, 176, 105, .34); }
+  50%      { box-shadow: 0 0 0 5px rgba(127, 176, 105, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spk-on { animation: none; }
+}
+/* 题干旁边的朗读按钮：跟第一行文字对齐，不把行高撑开 */
+.qstem .spk, .qstem-row .spk { margin-left: 10px; }
+.qstem-row { display: flex; align-items: flex-start; gap: 4px; }
+.qstem-row > .qstem-tx { flex: 1; min-width: 0; }
+
+/* ============================================================
+   浏览题库（只读）：吸顶搜索 + 横向分类 chip + 手风琴
+   ------------------------------------------------------------
+   吸顶位置要躲开顶栏（--layout-header-height），否则滚上去被顶栏压住看不见。
+   `.content` 没有 overflow 约束，所以 sticky 相对视口生效（和 .topbar/.sidenav 一致）。
+   ============================================================ */
+.browse-bar {
+  position: sticky; top: calc(var(--layout-header-height) + 8px); z-index: 40;
+  background: var(--bg-card); border: 1px solid var(--border-hair);
+  border-radius: var(--radius-md); padding: 10px 12px;
+  box-shadow: var(--shadow-card); margin-bottom: var(--space-4);
+}
+.browse-bar .input { width: 100%; }
+
+/* 分类 chip：单行横滑，不换行 —— 32 个分类铺成两行会把列表挤走半屏 */
+.browse-chips {
+  display: flex; gap: 8px; margin-top: 8px;
+  overflow-x: auto; -webkit-overflow-scrolling: touch;
+  scrollbar-width: none; padding-bottom: 2px;
+}
+.browse-chips::-webkit-scrollbar { display: none; }
+.browse-chips .chip { flex: none; white-space: nowrap; padding: 5px 12px; }
+
+/* ---------- 一行一题 ---------- */
+.brow {
+  background: var(--bg-card); border: 1px solid var(--border-hair);
+  border-radius: var(--radius-md); margin-bottom: 8px;
+  box-shadow: var(--shadow-card);
+}
+.brow[open] { border-color: var(--brand-primary); }
+.brow > summary {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; cursor: pointer; list-style: none;
+}
+.brow > summary::-webkit-details-marker { display: none; }
+.brow-ix {
+  flex: none; min-width: 28px; text-align: right;
+  font-family: var(--font-num); font-size: var(--fs-mini); color: var(--text-muted);
+}
+.brow-front {
+  flex: 1; min-width: 0; font-size: var(--fs-body);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.brow-meta {
+  flex: none; max-width: 40%; font-size: var(--fs-mini);
+  color: var(--text-muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.brow-body { padding: 10px 12px 12px; border-top: 1px dashed var(--border-soft); }
+.brow-body > .brow-ans > p:first-child,
+.brow-body > .brow-note > p:first-child { margin-top: 0; }
+.brow-body > .brow-ans > p:last-child,
+.brow-body > .brow-note > p:last-child { margin-bottom: 0; }
+.brow-opts { margin: 6px 0; padding-left: 22px; color: var(--text-secondary); }
+.brow-opts li { margin: 3px 0; }
+.brow-opts li.ok { color: var(--brand-strong); font-weight: 600; }
+.brow-exp { margin-top: 8px; font-size: var(--fs-small); color: var(--text-secondary); }
+.brow-note {
+  margin-top: 10px; padding: 8px 10px; border-radius: var(--radius-sm);
+  background: var(--bg-card-soft); font-size: var(--fs-small); color: var(--text-secondary);
+}
+.brow-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.browse-more { text-align: center; margin: var(--space-4) 0 var(--space-5); }
+
+/* ============================================================
+   手机触控目标（P3）
+   ------------------------------------------------------------
+   实测（390×844，Chromium）改之前：`.tbtn` 33px、`.btn-sm` 33px、
+   `.spk` 30px、`.chip` 37px。拇指点偏的根源就是这些 30 出头的高度。
+   取值：主按钮 44（iOS HIG 44pt / Material 48dp 的共同下限），
+   次级 .btn-sm 与行内小控件 40（再多会把一行 4 个按钮挤成两行）。
+   ⚠️ 只加 min-height，不动 font-size/padding —— 视觉密度尽量不变。
+   ============================================================ */
+@media (max-width: 768px) {
+  .topbar .tbtn { min-height: 44px; min-width: 44px; padding: 0 12px; }
+  .btn { min-height: 44px; }
+  .btn-sm { min-height: 40px; }
+  .chip { min-height: 38px; display: inline-flex; align-items: center; padding: 0 14px; }
+  .spk { width: 40px; height: 40px; font-size: 15px; }
+  .pager-jump { min-height: 40px; min-width: 44px; }
+  .brow > summary { min-height: 48px; }
+  .brow-foot .btn-sm { min-height: 40px; }
+  /* 编辑页的标签/遮罩 chip 也要够大（它们也是要点的） */
+  .chip-row .chip { min-height: 38px; }
+}
+
+/* ============================================================
+   PWA 全屏模式（2026-10-28 加，配合 manifest.json）
+   ------------------------------------------------------------
+   只影响「加到主屏幕后打开」的情况，普通浏览器里 display-mode 不是 standalone，
+   这段完全不生效 —— 所以网页端一行都不会变。
+   ⚠️ 顶部不用补 safe-area：iOS 的状态栏样式设成了 default（不透明），
+      内容本来就从状态栏下面开始。只有 black-translucent 才会盖住内容。
+      底部会压住内容的是 Home 指示条，这里补 padding。
+   ============================================================ */
+@media (display-mode: standalone) {
+  .content { padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom, 0px)); }
+}
