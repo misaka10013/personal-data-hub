@@ -724,7 +724,7 @@ module.exports = function createVlLib(ctx) {
    *   基本等于全表扫；而「按天取会话 + 内存过滤」一次请求最多 200 轮 / 几万句，
    *   耗时在百毫秒级。个人使用几年也就几十万句，用不着倒排索引。
    * ★ 为什么必须带上下文：只回命中那一句，AI 会把「瓷砖周五到」理解成结论，
-   *   看不到上面那句「老婆问的是地板」——上下文是避免误读的最小代价。
+   *   看不到上面那句「对方问的是地板」——上下文是避免误读的最小代价。
    */
   async function searchSessions(q, kw, wantMd, includeDeleted) {
     let from = String(q.from || '').trim();

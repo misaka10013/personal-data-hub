@@ -51,7 +51,7 @@ function seedDemo() {
   ];
   var cds = [
     { name: '项目上线日', type: '倒数日', date: ymd(addDays(t, 23)), note: '二期正式发布', color: '#177CB0' },
-    { name: '和老婆的纪念日', type: '纪念日', date: '2021-06-18', note: '每年都要记住', color: '#7A4E63' },
+    { name: '纪念日示例', type: '纪念日', date: 'YYYY-MM-DD', note: '自定义', color: '#7A4E63' },
     { name: '年度旅行出发', type: '倒数日', date: ymd(addDays(t, 47)), note: '大理 · 7 天', color: '#5E8C6A' }
   ];
   S.busy++;
