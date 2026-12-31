@@ -1,0 +1,414 @@
+{
+  "name": "personal-data-hub",
+  "title": "个人数据中枢",
+  "version": 1,
+  "description": "把个人数据各自采集成应用，汇到同一个云开发环境，由一个云函数 + 一张路由表分发，统一经 /api/ai 与 /mcp 交给 AI 读写。",
+  "cloudbase": {
+    "functionName": "api",
+    "functionDir": "cloudfunctions/api",
+    "httpPath": "/api",
+    "runtime": "Nodejs20.19",
+    "timeout": 20,
+    "memorySize": 256,
+    "apiBaseTemplate": "https://{envId}.{region}.app.tcloudbase.com/api",
+    "envVars": [
+      {
+        "key": "TOKEN_SECRET",
+        "required": true,
+        "auto": "hex32",
+        "description": "登录 token 的 HMAC 签名密钥；install/configure.mjs 会在 .env 里自动生成随机值"
+      },
+      {
+        "key": "MAIN_PASS_HASH",
+        "required": false,
+        "description": "主密码的 PBKDF2 哈希（120000 次 / SHA-256 / 固定盐）；只用于首次引导，运行后以数据库 auth_guard/main 为准。由 install/set-password.mjs 生成"
+      }
+    ],
+    "coreCollections": [
+      {
+        "name": "auth_guard",
+        "note": "登录鉴权与主密码哈希（main 文档）"
+      },
+      {
+        "name": "tl_readtoken",
+        "note": "AI 只读 token（ai 文档），/api/ai 数据目录的准入凭据"
+      }
+    ],
+    "aiTokens": [
+      {
+        "collection": "tl_readtoken",
+        "doc": "ai",
+        "field": "token",
+        "role": "AI 只读 token：读 /api/ai 全部数据集"
+      },
+      {
+        "collection": "todo_writetoken",
+        "doc": "ai",
+        "field": "token",
+        "role": "AI 写事项台 token（/api/ai/todo/write）"
+      },
+      {
+        "collection": "th_writetoken",
+        "doc": "ai",
+        "field": "token",
+        "role": "AI 写思想集 token（/api/ai/thoughts/write）"
+      }
+    ]
+  },
+  "apps": [
+    {
+      "id": "todo",
+      "name": "事项台",
+      "kind": "app",
+      "category": "core",
+      "default": true,
+      "frontend": "apps/todo",
+      "modules": [
+        "cloudfunctions/api/todo.js"
+      ],
+      "routes": [
+        "/todo/*",
+        "/ai/todo",
+        "/ai/todo/write"
+      ],
+      "collections": [
+        "todo_items",
+        "todo_meta",
+        "todo_note_history",
+        "todo_goals",
+        "todo_misc",
+        "todo_writetoken"
+      ],
+      "auth": "main-password",
+      "summary": "四个清单（收集箱 / 工作 / 生活 / 学习），四象限、重复任务懒结算、子任务；也是 AI 把结论落成行动的出口。"
+    },
+    {
+      "id": "learn",
+      "name": "学习台",
+      "kind": "app",
+      "category": "core",
+      "default": true,
+      "frontend": "apps/learn",
+      "modules": [
+        "cloudfunctions/api/learn.js",
+        "cloudfunctions/api/learn-fsrs.js",
+        "cloudfunctions/api/ts-fsrs.umd.js"
+      ],
+      "routes": [
+        "/learn/*"
+      ],
+      "collections": [
+        "learn_projects",
+        "learn_items",
+        "learn_reviews",
+        "learn_goals",
+        "learn_weekly_reviews",
+        "learn_meta",
+        "learn_daily",
+        "learn_writetoken"
+      ],
+      "auth": "main-password",
+      "summary": "间隔重复刷题，FSRS 调度；刷题、错题、统计、目标、周复盘。"
+    },
+    {
+      "id": "media",
+      "name": "媒体库",
+      "kind": "app",
+      "category": "core",
+      "default": true,
+      "frontend": "apps/media",
+      "modules": [
+        "cloudfunctions/api/index.js"
+      ],
+      "routes": [
+        "/media/*"
+      ],
+      "collections": [
+        "media"
+      ],
+      "auth": "public-read / login-write",
+      "summary": "书 / 影 / 番 / 游条目管理；私密条目逐条 AES-256-GCM 加密，密钥只在浏览器内存里。"
+    },
+    {
+      "id": "people",
+      "name": "追星档案",
+      "kind": "app",
+      "category": "core",
+      "default": true,
+      "frontend": "apps/people",
+      "modules": [
+        "cloudfunctions/api/index.js"
+      ],
+      "routes": [
+        "/people/*"
+      ],
+      "collections": [
+        "people"
+      ],
+      "auth": "public-read / login-write",
+      "summary": "公众人物档案与写真，层级 / 地区筛选、搜索；公开读，登录写。"
+    },
+    {
+      "id": "map",
+      "name": "足迹地图",
+      "kind": "app",
+      "category": "core",
+      "default": true,
+      "frontend": "apps/map",
+      "modules": [
+        "cloudfunctions/api/index.js"
+      ],
+      "routes": [
+        "/map/*"
+      ],
+      "collections": [
+        "map"
+      ],
+      "auth": "public-read / login-write",
+      "summary": "去过的、想去的点，带 Markdown 路书；私密点位与条目一样加密。"
+    },
+    {
+      "id": "photos",
+      "name": "照片墙",
+      "kind": "app",
+      "category": "core",
+      "default": true,
+      "frontend": "apps/photos",
+      "modules": [
+        "cloudfunctions/api/index.js"
+      ],
+      "routes": [
+        "/photos/*"
+      ],
+      "collections": [
+        "photos"
+      ],
+      "auth": "public-read / login-write",
+      "summary": "云端图库：签名 URL + 缩略图，登录后上传 / 编辑 / 排序。"
+    },
+    {
+      "id": "thoughts",
+      "name": "思想集",
+      "kind": "app",
+      "category": "core",
+      "default": true,
+      "frontend": "apps/thoughts",
+      "modules": [
+        "cloudfunctions/api/thoughts.js"
+      ],
+      "routes": [
+        "/thoughts/*",
+        "/ai/thoughts",
+        "/ai/thoughts/write"
+      ],
+      "collections": [
+        "th_nodes",
+        "th_links",
+        "th_amends",
+        "th_meta",
+        "th_writetoken"
+      ],
+      "auth": "main-password",
+      "summary": "想法卡片画布 + 有向关系连线；AI 能循着关系翻旧账，也能往里面写。附带 Obsidian 导入脚本。"
+    },
+    {
+      "id": "chat",
+      "name": "聊天记录（只读）",
+      "kind": "module",
+      "category": "core",
+      "default": true,
+      "frontend": null,
+      "modules": [
+        "cloudfunctions/api/chat.js"
+      ],
+      "routes": [
+        "/ai/chat"
+      ],
+      "collections": [
+        "chat_messages",
+        "chat_talkers"
+      ],
+      "auth": "ai-read-token",
+      "summary": "两层读取（目录 → 正文）+ 正则检索；只含读接口，采集端（例如微信合并转发机器人）由用户自行实现。"
+    },
+    {
+      "id": "vl",
+      "name": "语音记录（服务端）",
+      "kind": "module",
+      "category": "core",
+      "default": true,
+      "frontend": null,
+      "modules": [
+        "cloudfunctions/api/vl.js"
+      ],
+      "routes": [
+        "/vl/*",
+        "/ai/voicelog"
+      ],
+      "collections": [
+        "vl_sessions",
+        "vl_meta",
+        "vl_tasks",
+        "vl_writetoken",
+        "vl_readtoken"
+      ],
+      "auth": "token",
+      "summary": "按会话同步、软删、AI 校对异步任务；数据端是独立 Android App（voice-logger）。",
+      "notes": "vl_writetoken/app 与 vl_readtoken/ai 需各自插入一条随机 token 文档；读接口兼容 tl_readtoken/ai。"
+    },
+    {
+      "id": "reading",
+      "name": "阅读记录（只读 + 同步）",
+      "kind": "module",
+      "category": "core",
+      "default": true,
+      "frontend": null,
+      "modules": [
+        "cloudfunctions/api/reading.js",
+        "cloudfunctions/api/rsync.js"
+      ],
+      "routes": [
+        "/ai/reading",
+        "/rsync/*"
+      ],
+      "collections": [
+        "rsync_blob"
+      ],
+      "auth": "ai-read-token / token",
+      "summary": "阅读时长 / 设备 / 时段 / 高亮只读；数据由 /rsync/* 分片同步写入（数据端是「页边」阅读 App）。"
+    },
+    {
+      "id": "mcp",
+      "name": "MCP 服务",
+      "kind": "module",
+      "category": "core",
+      "default": true,
+      "frontend": null,
+      "modules": [
+        "cloudfunctions/api/mcp.js"
+      ],
+      "routes": [
+        "/mcp"
+      ],
+      "collections": [],
+      "auth": "token",
+      "summary": "把读目录、读数据、写事项台、写思想集做成 MCP 工具（Streamable HTTP，无状态）。"
+    },
+    {
+      "id": "relay",
+      "name": "云中转",
+      "kind": "module",
+      "category": "tool",
+      "default": false,
+      "frontend": null,
+      "modules": [
+        "cloudfunctions/api/relay.js"
+      ],
+      "routes": [
+        "/relay/*"
+      ],
+      "collections": [
+        "relay_text",
+        "relay_offer",
+        "relay_filelog",
+        "relay_presence"
+      ],
+      "auth": "main-password",
+      "summary": "站点工具模块：文字暂存 + 文件 P2P 中继（不装不影响核心应用）。"
+    },
+    {
+      "id": "atlas",
+      "name": "万国编年 · 历史地图",
+      "kind": "module",
+      "category": "tool",
+      "default": false,
+      "frontend": null,
+      "modules": [
+        "cloudfunctions/api/atlas.js"
+      ],
+      "routes": [
+        "/atlas/*"
+      ],
+      "collections": [
+        "atlas_entity"
+      ],
+      "auth": "main-password",
+      "summary": "站点工具模块：历史地图实体数据（不装不影响核心应用）。"
+    },
+    {
+      "id": "mediaai",
+      "name": "媒体库 · AI 预填",
+      "kind": "module",
+      "category": "tool",
+      "default": true,
+      "frontend": null,
+      "modules": [
+        "cloudfunctions/api/mediaai.js"
+      ],
+      "routes": [
+        "/media/aiprefill"
+      ],
+      "collections": [],
+      "auth": "main-password",
+      "summary": "按标题在已有条目里找，找不到让云开发内置大模型补全字段。依赖媒体库。",
+      "dependsOn": [
+        "media"
+      ]
+    },
+    {
+      "id": "resai",
+      "name": "资源页 · AI 补全",
+      "kind": "module",
+      "category": "tool",
+      "default": false,
+      "frontend": null,
+      "modules": [
+        "cloudfunctions/api/resai.js"
+      ],
+      "routes": [
+        "/res/aiprefill"
+      ],
+      "collections": [],
+      "auth": "main-password",
+      "summary": "站点工具模块：资源下载条目的 AI 补全（不装不影响核心应用）。",
+      "dependsOn": [
+        "media"
+      ]
+    }
+  ],
+  "external": [
+    {
+      "id": "yimu-bookkeeping",
+      "name": "一木记账",
+      "kind": "external-mcp",
+      "summary": "外部记账 App，自带官方 MCP 接口，把地址挂给 AI 即可读取。"
+    },
+    {
+      "id": "yimu-item",
+      "name": "一木记物",
+      "kind": "external-mcp",
+      "summary": "外部物品管理 App，自带官方 MCP 接口，把地址挂给 AI 即可读取。"
+    },
+    {
+      "id": "baishou",
+      "name": "白守 · 日记",
+      "kind": "external-app",
+      "url": "https://foxletters.com/",
+      "summary": "日记与人物档案，既是数据源，也是写日记、做审计的那个 AI。"
+    },
+    {
+      "id": "margina",
+      "name": "页边 · 阅读",
+      "kind": "companion-repo",
+      "url": "https://github.com/misaka10013/margina",
+      "summary": "Android 阅读 App（阅读记录的数据端），服务端在 reading 模块。"
+    },
+    {
+      "id": "voice-logger",
+      "name": "语音记录客户端",
+      "kind": "companion-repo",
+      "url": "https://github.com/misaka10013/voice-logger",
+      "summary": "Android 被动监听录音 + 端上转写，服务端在 vl 模块。"
+    }
+  ]
+}

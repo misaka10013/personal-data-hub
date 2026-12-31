@@ -12,6 +12,9 @@ apps/*/data/
 *.wav
 
 # ---- 凭据与本地配置 ----
+cloudbaserc.json
+apps/_enabled.json
+apps/_manifest.json
 .env
 .env.*
 !.env.example

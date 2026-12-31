@@ -58,7 +58,19 @@
 
 > 云函数 `api/index.js` 是总入口：一张路由表（`ROUTE_TABLE`）分发 `/todo/*`、`/learn/*`、`/media/*`、`/ai/*`、`/auth/*` 等全部路由，各业务模块按需 `require`。
 
-## 三步接上你自己的环境
+## 交给 AI 一键安装
+
+把仓库交给能执行命令的 AI，读根目录的 [`AGENTS.md`](./AGENTS.md)：它会先问清楚四件事（有没有 CloudBase 环境、有没有域名、装哪些应用、主密码），再跑 `install/` 下的脚本完成配置、部署与自检。
+
+```bash
+node install/configure.mjs --env-id <环境ID> --apps todo,learn,media --password '<主密码>'
+node install/deploy.mjs
+node install/verify.mjs --api-base https://<环境ID>.<区域>.app.tcloudbase.com/api --password '<主密码>'
+```
+
+装完的导航页在 `apps/index.html`（仓库根目录 `python3 -m http.server 8080` 后打开 `/apps/`）。脚本说明见 [`install/README.md`](./install/README.md)。
+
+## 三步接上你自己的环境（手动）
 
 以下步骤让仓库在自己账号下跑起来。**所有真实值都留给你填，仓库里只有占位符。**
 

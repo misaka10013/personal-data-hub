@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>个人数据中枢 · 导航</title>
+<meta name="description" content="把散落各处的个人记录汇到同一个云开发环境，统一交给 AI 读写。这里是各应用的入口。">
+<style>
+  :root {
+    --bg: #f7f5f2;
+    --card: #ffffff;
+    --ink: #2b2825;
+    --ink-2: #6b655e;
+    --ink-3: #9a938a;
+    --line: #e8e3dc;
+    --accent: #4b5fc7;
+    --accent-soft: #eef0fb;
+    --radius: 16px;
+    --shadow: 0 1px 2px rgba(43, 40, 37, .04), 0 8px 24px -12px rgba(43, 40, 37, .18);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171614;
+      --card: #211f1c;
+      --ink: #ece8e1;
+      --ink-2: #a9a29a;
+      --ink-3: #7c766e;
+      --line: #322f2a;
+      --accent: #8f9df0;
+      --accent-soft: #24283f;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 28px -14px rgba(0, 0, 0, .7);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 56px 24px 72px; }
+
+  header.hero { margin-bottom: 36px; }
+  .hero .kicker {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--ink-3); margin-bottom: 14px;
+  }
+  .hero .kicker::before { content: ""; width: 22px; height: 1px; background: var(--ink-3); }
+  .hero h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 0 0 12px; letter-spacing: -.02em; }
+  .hero p { margin: 0; max-width: 620px; color: var(--ink-2); font-size: 15px; }
+  .hero .api {
+    margin-top: 18px; display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px;
+    font-size: 12px; color: var(--ink-3); background: var(--card);
+    max-width: 100%;
+  }
+  .hero .api code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70vw; }
+
+  h2.sec {
+    display: flex; align-items: baseline; gap: 10px;
+    font-size: 14px; font-weight: 600; letter-spacing: .06em; color: var(--ink-2);
+    margin: 36px 0 14px;
+  }
+  h2.sec::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  h2.sec span { font-weight: 400; color: var(--ink-3); letter-spacing: 0; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 14px; }
+
+  a.card {
+    display: flex; flex-direction: column; gap: 10px;
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 20px 20px 18px; text-decoration: none; color: inherit;
+    box-shadow: var(--shadow);
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+  }
+  a.card:hover { transform: translateY(-3px); border-color: var(--accent); }
+  a.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .card h3 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+  .card .badge {
+    flex-shrink: 0; font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); white-space: nowrap;
+  }
+  .card p { margin: 0; font-size: 13.5px; color: var(--ink-2); flex: 1; }
+  .card .go {
+    display: inline-flex; align-items: center; gap: 6px; margin-top: 4px;
+    font-size: 13px; font-weight: 500; color: var(--ink-3);
+  }
+  a.card .go { color: var(--accent); }
+  .card .go svg { width: 14px; height: 14px; transition: transform .18s ease; }
+  a.card:hover .go svg { transform: translateX(3px); }
+  a.card.ext { box-shadow: none; background: transparent; }
+  a.card.ext:hover { background: var(--card); }
+
+  .modules { margin-top: 14px; font-size: 12.5px; color: var(--ink-3); }
+  .modules code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+  .note {
+    margin-top: 44px; padding-top: 18px; border-top: 1px solid var(--line);
+    font-size: 12.5px; color: var(--ink-3);
+  }
+  .note p { margin: 0 0 6px; }
+
+  .empty {
+    padding: 28px 22px; border: 1px dashed var(--line); border-radius: var(--radius);
+    color: var(--ink-2); font-size: 14px; background: var(--card);
+  }
+  .empty code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .skeleton { opacity: .45; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="kicker">Personal Data Hub</div>
+    <h1>个人数据中枢</h1>
+    <p>把散落各处的记录汇进同一个云开发环境，由一个云函数 + 一张路由表分发，再统一交给 AI 读写。</p>
+    <div class="api" id="apiPill" hidden><span>API</span><code id="apiVal"></code></div>
+  </header>
+
+  <h2 class="sec">应用 <span id="appCount"></span></h2>
+  <div class="grid" id="appGrid"><div class="empty skeleton">正在读取应用清单…</div></div>
+  <div class="modules" id="modules"></div>
+
+  <h2 class="sec">外部应用 <span>不归本仓库部署，各自有官方 MCP 或站点</span></h2>
+  <div class="grid" id="extGrid"></div>
+
+  <div class="note" id="note" hidden></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var AUTH_LABEL = {
+    'main-password': '需主密码',
+    'public-read / login-write': '公开可读',
+    'ai-read-token': 'AI 只读',
+    'ai-read-token / token': 'AI 只读',
+    'token': '需 token'
+  };
+
+  var appGrid = document.getElementById('appGrid');
+  var extGrid = document.getElementById('extGrid');
+  var modulesEl = document.getElementById('modules');
+  var appCount = document.getElementById('appCount');
+  var noteEl = document.getElementById('note');
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function arrowSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>';
+  }
+  function extSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M9 7h8v8"/></svg>';
+  }
+
+  function render(manifest, enabledDoc) {
+    var enabled = enabledDoc && Array.isArray(enabledDoc.enabled) ? enabledDoc.enabled : null;
+    var apps = manifest.apps || [];
+    var enabledIds = enabled || apps.filter(function (a) { return a.default; }).map(function (a) { return a.id; });
+
+    var withFront = [];
+    var modules = [];
+    enabledIds.forEach(function (id) {
+      var a = apps.filter(function (x) { return x.id === id; })[0];
+      if (!a) return;
+      if (a.frontend) withFront.push(a); else modules.push(a);
+    });
+
+    appCount.textContent = withFront.length + ' 个已启用';
+    if (manifest.cloudbase && manifest.cloudbase.apiBaseTemplate) {
+      var base = (enabledDoc && enabledDoc.apiBase) || '';
+      if (base) {
+        document.getElementById('apiVal').textContent = base;
+        document.getElementById('apiPill').hidden = false;
+      }
+    }
+
+    if (!withFront.length) {
+      appGrid.innerHTML = '<div class="empty">还没有启用任何带页面的应用。运行 <code>node install/configure.mjs --apps todo,learn,...</code> 后再刷新。</div>';
+    } else {
+      appGrid.innerHTML = withFront.map(function (a) {
+        var label = AUTH_LABEL[a.auth] || a.auth || '';
+        return '<a class="card" href="./' + esc(a.id) + '/">'
+          + '<div class="card-top"><h3>' + esc(a.name) + '</h3>'
+          + (label ? '<span class="badge">' + esc(label) + '</span>' : '')
+          + '</div>'
+          + '<p>' + esc(a.summary || '') + '</p>'
+          + '<span class="go">打开' + arrowSvg() + '</span>'
+          + '</a>';
+      }).join('');
+    }
+
+    if (modules.length) {
+      modulesEl.innerHTML = '服务端模块：' + modules.map(function (m) { return '<code>' + esc(m.name) + '</code>'; }).join(' · ');
+    }
+
+    var ext = manifest.external || [];
+    extGrid.innerHTML = ext.map(function (e) {
+      var inner = '<div class="card-top"><h3>' + esc(e.name) + '</h3></div>'
+        + '<p>' + esc(e.summary || '') + '</p>'
+        + '<span class="go">' + (e.url ? '访问' + extSvg() : '由你自己的方式接入') + '</span>';
+      return e.url
+        ? '<a class="card ext" href="' + esc(e.url) + '" target="_blank" rel="noopener">' + inner + '</a>'
+        : '<div class="card ext">' + inner + '</div>';
+    }).join('');
+
+    noteEl.hidden = false;
+    noteEl.innerHTML = '<p>需要登录的应用使用同一套主密码；账号初始由 <code>install/set-password.mjs</code> 设置。</p>'
+      + '<p>接口出口：<code>/api/ai</code>（AI 只读目录）与 <code>/api/mcp</code>（MCP 服务）。</p>';
+  }
+
+  function showError(why) {
+    appGrid.innerHTML = '<div class="empty">读不到应用清单（<code>_manifest.json</code> / <code>../install/manifest.json</code>）或 <code>_enabled.json</code>。'
+      + '<br>请通过静态服务器打开这个页面（<code>file://</code> 下不能 fetch）：<code>python -m http.server 8080</code> 后访问 <code>/apps/</code>。'
+      + (why ? '<br><span style="opacity:.7">' + esc(why) + '</span>' : '') + '</div>';
+  }
+
+  function loadManifest() {
+    return fetch('./_manifest.json').then(function (r) {
+      if (r.ok) return r.json();
+      return fetch('../install/manifest.json').then(function (r2) {
+        if (!r2.ok) throw new Error('manifest HTTP ' + r2.status);
+        return r2.json();
+      });
+    });
+  }
+
+  Promise.all([
+    loadManifest(),
+    fetch('./_enabled.json').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+  ]).then(function (res) {
+    render(res[0], res[1]);
+  }).catch(function (e) {
+    showError(e && e.message);
+  });
+})();
+</script>
+</body>
+</html>
