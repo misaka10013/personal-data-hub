@@ -51,7 +51,8 @@
     types: DEFAULT_TYPES
   };
   var pools = {};   // { anime: { items, privBlobs, pending, rev, loaded, source } }
-  var state = { status: 'all', type: 'anime', sort: 'addedDesc', keyword: '', admin: false, limit: 80, stats: false };
+  var state = { status: 'all', type: 'anime', sort: 'addedDesc', keyword: '', admin: false, limit: 80, stats: false,
+                selected: {} };   // 批量勾选：{ [id]: true }，仅当前类型内，切类型/Tab/搜索/退出管理时清空
   var privKey = null;   // 解锁后派生的 AES-GCM 密钥，仅存内存
 
   /* ---------- DOM 帮助 ---------- */
@@ -69,12 +70,12 @@
     try { return window.marked ? marked.parse(String(src)) : esc(src); }
     catch (e) { return esc(src); }
   }
-  function notify(msg, kind) {
+  function notify(msg, kind, ms) {
     var n = document.createElement('div');
     n.className = 'notice ' + (kind || '');
     n.textContent = msg;
     $('notices').appendChild(n);
-    setTimeout(function () { n.remove(); }, 3600);
+    setTimeout(function () { n.remove(); }, ms || 3600);
   }
   function typeByKey(k) {
     for (var i = 0; i < conf.types.length; i++) if (conf.types[i].key === k) return conf.types[i];
@@ -86,6 +87,7 @@
   }
   function watchVerb(key) { return { anime: '看', movie: '看', book: '读', game: '玩' }[key] || '看'; }
   function pad(n) { return String(n).padStart(2, '0'); }
+  function todayStr() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function byteLen(s) { return new TextEncoder().encode(s).length; }
   function idxOf(arr, id) {
     for (var i = 0; i < arr.length; i++) if (arr[i] && arr[i].id === id) return i;
@@ -405,21 +407,33 @@
     }
     var comment = it.comment ? '<div class="card-comment">' + md(it.comment) + '</div>' : '';
     var tags = (it.tags || []).map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('');
+    /* 只在管理态出现：告诉人这条 AI 已经找过、剩下的得手工补。绝不写进数据，公开渲染看不到。 */
+    if (state.admin && aiExhausted(it) && stillEmptyOf(it, AUDIT_FIELDS).length) {
+      tags += '<span class="tag" title="AI 已查找但未能补全，需人工补充">🤖 AI未找到</span>';
+    }
     var year = it.year ? '<span class="year">' + esc(it.year) + '</span>' : '';
     var metaBits = [];
     if (it.creator) metaBits.push('👤 ' + esc(it.creator));
     if (it.region) metaBits.push('🌏 ' + esc(it.region));
     var meta = metaBits.length ? '<div class="card-meta">' + metaBits.join(' · ') + '</div>' : '';
+    var pick = '';
+    if (state.admin && !it.deleted) {
+      pick = '<label class="card-pick tool-btn" title="勾选以批量操作">'
+        + '<input type="checkbox" class="card-check" data-id="' + esc(it.id) + '"'
+        + (state.selected[it.id] ? ' checked' : '') + '></label>';
+    }
     var actions = '';
     if (state.admin) {
       actions = '<div class="card-actions">'
+        + pick
         + (it.deleted
           ? '<button class="tool-btn act-restore" data-id="' + esc(it.id) + '">♻️ 恢复</button>'
           : '<button class="tool-btn act-edit" data-id="' + esc(it.id) + '">✏️ 编辑</button>'
             + '<button class="tool-btn act-del" data-id="' + esc(it.id) + '">🗑️</button>')
         + '</div>';
     }
-    return '<div class="card' + (it.deleted ? ' is-deleted' : '') + '" data-id="' + esc(it.id) + '">'
+    return '<div class="card' + (it.deleted ? ' is-deleted' : '') + (state.selected[it.id] ? ' is-picked' : '')
+      + '" data-id="' + esc(it.id) + '">'
       + coverHtml(it)
       + '<div class="card-body">'
       + '<div class="card-title">' + esc(it.title) + year + '</div>'
@@ -491,7 +505,344 @@
       ? '🗑️ 回收站是空的。'
       : '📭 这里还没有记录。切到「管理」模式，点「➕ 添加」开始吧。';
     $('loadMoreWrap').style.display = list.length > state.limit ? 'block' : 'none';
+    syncBatchBar();
   }
+
+  /* ---------- 批量操作 ---------- */
+  function selectedIds() { return Object.keys(state.selected); }
+  function clearSelection() { state.selected = {}; syncBatchBar(); }
+  function syncBatchBar() {
+    var bar = $('batchBar');
+    if (!bar) return;
+    var n = state.admin ? selectedIds().length : 0;
+    bar.style.display = n ? 'flex' : 'none';
+    var cnt = $('batchCount');
+    if (cnt) cnt.textContent = '已选 ' + n + ' 条';
+  }
+  /** 批量改状态：复用 recordItem，私密条目会自动重新加密（wasPrivate 传原值） */
+  function batchSetStatus(status) {
+    var ids = selectedIds();
+    if (!ids.length) { notify('先勾选要修改的条目', 'err'); return; }
+    var type = state.type, pool = pools[type];
+    var t = typeByKey(type), label = t[status] || status;
+    var changed = 0, skipped = 0;
+    var chain = Promise.resolve();
+    ids.forEach(function (id) {
+      chain = chain.then(function () {
+        var it = findItem(id);
+        if (!it || it.deleted) { skipped++; return; }
+        if (it.status === status) { skipped++; return; }
+        var wasPriv = !!it.private;
+        it.status = status;
+        return recordItem(pool, type, it, wasPriv).then(function () { changed++; });
+      });
+    });
+    chain.then(function () {
+      if (!changed) { notify('没有可修改的条目（已跳过状态相同或已删除的）', 'err'); return; }
+      saveDraft(type);
+      clearSelection();
+      renderAll();
+      notify('已将 ' + changed + ' 条改为「' + label + '」' + (skipped ? '（跳过 ' + skipped + ' 条）' : '') + '，记得点「☁️ 提交」', 'ok');
+    }).catch(function (e) { notify('批量改状态失败：' + e.message, 'err'); });
+  }
+  /** 批量设为私密：只处理公开条目；已私密的跳过；取消私密仍需逐条编辑 */
+  function batchSetPrivate() {
+    if (!isUnlocked()) { notify('请先解锁，才能设为私密', 'err'); return; }
+    var ids = selectedIds();
+    if (!ids.length) { notify('先勾选要设为私密的条目', 'err'); return; }
+    var type = state.type, pool = pools[type];
+    var changed = 0, skipped = 0;
+    var chain = Promise.resolve();
+    ids.forEach(function (id) {
+      chain = chain.then(function () {
+        var it = findItem(id);
+        if (!it || it.deleted) { skipped++; return; }
+        if (it.private) { skipped++; return; }   // 已是私密 → 跳过（不做取消）
+        it.private = true;
+        return recordItem(pool, type, it, false).then(function () { changed++; });
+      });
+    });
+    chain.then(function () {
+      if (!changed) { notify('没有可设为私密的条目（已跳过私密或已删除的）', 'err'); return; }
+      saveDraft(type);
+      clearSelection();
+      renderAll();
+      notify('已将 ' + changed + ' 条设为私密' + (skipped ? '（跳过 ' + skipped + ' 条）' : '') + '，记得点「☁️ 提交」', 'ok');
+    }).catch(function (e) { notify('批量设为私密失败：' + e.message, 'err'); });
+  }
+
+  /** 批量 AI 补全：逐条调预填，只填空字段；私密条目在解锁态下自动重新加密。每条即存草稿，可中断续用 */
+  var batchAiBusy = false;
+  var FILL_FIELDS = ['year', 'creator', 'region', 'summary'];
+  function batchAiFill() {
+    if (batchAiBusy) { notify('正在补全中，请等这一批跑完', 'err'); return; }
+    var ids = selectedIds();
+    if (!ids.length) { notify('先勾选要补全的条目', 'err'); return; }
+    var type = state.type, pool = pools[type];
+    var btn = $('btnBatchAi');
+    batchAiBusy = true;
+    if (btn) { btn.disabled = true; btn.textContent = '🤖 补全中 0/' + ids.length; }
+
+    var done = 0, changed = 0, skipped = 0, failed = 0;
+    var chain = Promise.resolve();
+    ids.forEach(function (id, idx) {
+      chain = chain.then(function () {
+        if (btn) btn.textContent = '🤖 补全中 ' + (idx + 1) + '/' + ids.length;
+        var it = findItem(id);
+        if (!it || it.deleted) { skipped++; return; }
+        var empty = FILL_FIELDS.filter(function (k) { return !String(it[k] || '').trim(); });
+        if (!it.link || !String(it.link).trim()) empty.push('link');
+        if (!Array.isArray(it.tags) || !it.tags.length) empty.push('tags');
+        if (!empty.length) { skipped++; return; }   // 资料已全，不打扰 AI
+        return callAiPrefill(it.title, type, empty).then(function (j) {
+          var n = 0;
+          function fill(k, v) {
+            if (empty.indexOf(k) < 0 || !v) return;
+            if (k === 'tags') {
+              if (!Array.isArray(v) || !v.length) return;
+              it.tags = v.map(function (x) { return String(x).trim(); }).filter(Boolean).slice(0, 5);
+            } else if (!String(it[k] || '').trim()) {
+              it[k] = String(v).trim();
+            } else return;
+            n++;
+          }
+          fill('year', j.year); fill('creator', j.creator); fill('region', j.region);
+          fill('summary', j.summary); fill('link', j.link); fill('tags', j.tags);
+          /* 同全库体检：问过之后还缺的字段就是 AI 给不出，标 nomatch 免得勾选补全时反复重问 */
+          if (stillEmptyOf(it, empty).length) markAiExhausted(it);
+          var wasPriv = !!it.private;
+          return recordItem(pool, type, it, wasPriv).then(function () {
+            if (n) changed++; else skipped++;   // AI 没给新东西，但标记已落库
+            saveDraft(type); renderGrid();   // 每条即存草稿，中断不丢
+          });
+        }).catch(function () { failed++; });   // 单条失败不影响后续
+      });
+    });
+    chain.then(function () {
+      clearSelection(); renderAll();
+      var msg = '批量补全完成：填入 ' + changed + ' 条';
+      if (skipped) msg += '、跳过 ' + skipped + ' 条';
+      if (failed) msg += '、失败 ' + failed + ' 条';
+      msg += '。只填空字段、封面未动，记得点「☁️ 提交」';
+      notify(msg, changed ? 'ok' : 'err');
+    }).catch(function (e) {
+      notify('批量补全异常：' + e.message, 'err');
+    }).then(function () {
+      batchAiBusy = false;
+      if (btn) btn.textContent = '🤖 补全资料';
+      if (btn) btn.disabled = false;
+    });
+  }
+
+  /* =========================================================
+   * 全库体检补全（不依赖勾选）
+   * 扫描四类库：基础字段任一为空即待补；每批最多 100 条；
+   * 补完闸门关闭，必须点☁️提交，提交成功后自动开下一批。
+   * 私密条目需先解锁（解密后本就在 pool.items 里）。
+   * ========================================================= */
+  var AUDIT_BATCH = 100;
+  var AUDIT_FIELDS = ['year', 'creator', 'region', 'summary', 'link'];
+  var FIELD_CN = { year: '年份', creator: '主创', region: '地区', summary: '简介', link: '链接', tags: '标签' };
+  /* AI 体检状态标记：it.ai = { s:'nomatch', t:<毫秒>, v:<版本> }
+     · nomatch 表示「AI 找过了，这些字段它确实给不出」→ 永不再体检
+     · 请求失败（超时/限流/解析失败）绝不写标记，下次自然重试，避免把偶发故障当成永久无解
+     · 换了模型或改了 prompt 想重跑全库：把 AI_MARK_VER +1，旧标记自动失效 */
+  var AI_MARK_VER = 1;
+  function aiExhausted(it) {
+    return !!(it && it.ai && it.ai.s === 'nomatch' && Number(it.ai.v) === AI_MARK_VER);
+  }
+  function markAiExhausted(it) { it.ai = { s: 'nomatch', t: Date.now(), v: AI_MARK_VER }; }
+  /** 这批字段里还剩哪些是空的（tags 单独判数组） */
+  function stillEmptyOf(it, keys) {
+    return keys.filter(function (k) {
+      if (k === 'tags') return !Array.isArray(it.tags) || !it.tags.length;
+      return !String(it[k] || '').trim();
+    });
+  }
+  var auditState = { phase: 'idle', queue: [], cursor: 0, batchNo: 0, batchSize: 0, batchDone: 0, filled: 0, total: 0 };
+  var auditNextAt = 0;   // 节流：每 6 秒放行一次请求（10 次/分钟，后端限 12 次/分钟）
+
+  function auditIncomplete(it) {
+    if (!it || it.deleted) return false;
+    if (aiExhausted(it)) return false;   // AI 已找过且明确补不出来，不再重跑
+    for (var i = 0; i < AUDIT_FIELDS.length; i++) {
+      if (!String(it[AUDIT_FIELDS[i]] || '').trim()) return true;
+    }
+    if (!Array.isArray(it.tags) || !it.tags.length) return true;
+    return false;
+  }
+  function updateAuditBtn() {
+    var btn = $('btnAudit');
+    if (!btn) return;
+    var s = auditState;
+    btn.disabled = false;
+    if (s.phase === 'idle' || s.phase === 'done') btn.textContent = '🔍 全库体检补全';
+    else if (s.phase === 'scanning') { btn.textContent = '🔍 体检中…'; btn.disabled = true; }
+    else if (s.phase === 'filling') {
+      btn.textContent = '🤖 第' + s.batchNo + '批 ' + s.batchDone + '/' + s.batchSize;
+      btn.disabled = true;
+    } else if (s.phase === 'awaitSubmit') { btn.textContent = '⏸ 待提交后继续'; btn.disabled = true; }
+  }
+  /** 节流并发：所有任务同时建好，按 6 秒间隔放行请求，避免撞后端 12 次/分钟限流 */
+  function pacedPrefill(title, type, need) {
+    var now = Date.now();
+    var at = Math.max(now, auditNextAt);
+    auditNextAt = at + 6000;
+    return new Promise(function (resolve, reject) {
+      setTimeout(function () { callAiPrefill(title, type, need).then(resolve, reject); }, at - now);
+    });
+  }
+  function startAudit() {
+    var ph = auditState.phase;
+    if (ph !== 'idle' && ph !== 'done') { notify('体检补全正在进行（' + ph + '），请稍候', 'err'); return; }
+    if (!state.admin) { notify('请先进入管理模式', 'err'); return; }
+    if (!isUnlocked()) { notify('请先解锁：私密条目需要解密后才能补全', 'err'); return; }
+    auditState = { phase: 'scanning', queue: [], cursor: 0, batchNo: 0, batchSize: 0, batchDone: 0, filled: 0, total: 0 };
+    auditNextAt = 0;
+    updateAuditBtn();
+    var missing = conf.types.filter(function (t) { return !(pools[t.key] && pools[t.key].loaded); });
+    var p = missing.length
+      ? Promise.all(missing.map(function (t) { return loadTypeData(t.key) || Promise.resolve(); }))
+      : Promise.resolve();
+    p.then(function () {
+      var q = [];
+      conf.types.forEach(function (t) {
+        var pool = pools[t.key];
+        if (!pool || !pool.loaded) return;
+        pool.items.forEach(function (it) {
+          if (auditIncomplete(it)) q.push({ type: t.key, id: it.id, title: it.title });
+        });
+      });
+      auditState.queue = q;
+      auditState.total = q.length;
+      if (!q.length) {
+        auditState.phase = 'done'; updateAuditBtn();
+        notify('✅ 全库体检完成：基础资料齐全，没有需要补全的条目', 'ok');
+        return;
+      }
+      notify('体检发现 ' + q.length + ' 条资料不全（约 ' + Math.ceil(q.length / AUDIT_BATCH) + ' 批），开始第 1 批', 'ok');
+      fillAuditBatch();
+    }).catch(function (e) {
+      auditState.phase = 'idle'; updateAuditBtn();
+      notify('全库体检失败：' + e.message, 'err');
+    });
+  }
+  function fillAuditBatch() {
+    var s = auditState;
+    if (s.phase !== 'scanning' && s.phase !== 'filling' && s.phase !== 'awaitSubmit') return;
+    s.phase = 'filling';
+    var sb = $('btnSubmit');
+    if (sb) sb.setAttribute('disabled', 'disabled');   // 补全程明确置灰，避免半途点提交撞 pending 竞态
+    var batch = s.queue.slice(s.cursor, s.cursor + AUDIT_BATCH);
+    s.cursor += batch.length;
+    s.batchNo++;
+    var changed = 0, skipped = 0, failed = 0, marked = 0;
+    var failReasons = [];   // 诊断：记录每条为什么没补进去
+    function noteFail(title, why) { if (failReasons.length < 6) failReasons.push(title + '(' + why + ')'); }
+    var tasks = [];
+    batch.forEach(function (entry) {
+      var pool = pools[entry.type];
+      var it = null;
+      if (pool) {
+        for (var i = 0; i < pool.items.length; i++) {
+          if (pool.items[i] && pool.items[i].id === entry.id) { it = pool.items[i]; break; }
+        }
+      }
+      var empty = AUDIT_FIELDS.filter(function (k) { return !String(it && it[k] || '').trim(); });
+      if (!it || it.deleted) { skipped++; return; }
+      if (!Array.isArray(it.tags) || !it.tags.length) empty.push('tags');
+      if (!empty.length) { skipped++; return; }
+      tasks.push(pacedPrefill(it.title, entry.type, empty).then(function (j) {
+        var n = 0;
+        function fill(k, v) {
+          if (empty.indexOf(k) < 0 || !v) return;
+          if (k === 'tags') {
+            if (!Array.isArray(v) || !v.length) return;
+            it.tags = v.map(function (x) { return String(x).trim(); }).filter(Boolean).slice(0, 5);
+          } else if (!String(it[k] || '').trim()) it[k] = String(v).trim();
+          else return;
+          n++;
+        }
+        fill('year', j.year); fill('creator', j.creator); fill('region', j.region);
+        fill('summary', j.summary); fill('link', j.link); fill('tags', j.tags);
+        /* AI 已经就着「缺这几个字段」问过了：填完还剩下空的，就是它确实给不出 → 标 nomatch 落库，
+           否则下一轮体检又把这批挑出来重跑，等于无限烧钱。标记本身也要 recordItem 才算真的写进去。 */
+        if (stillEmptyOf(it, empty).length) { markAiExhausted(it); marked++; }
+        var wasPriv = !!it.private;
+        return recordItem(pool, entry.type, it, wasPriv).then(function () {
+          if (n) { changed++; s.filled++; }
+          else noteFail(it.title, 'AI无新资料/' + j.source + ':' + empty.join(','));
+          saveDraft(entry.type); s.batchDone++; updateAuditBtn();
+        }).catch(function (err) {
+          if (n) failed++;
+          noteFail(it.title, '写入失败:' + (err && err.message || '?'));
+          s.batchDone++; updateAuditBtn();
+        });
+      }).catch(function (err) {
+        /* 请求失败（超时/限流/解析失败）不写标记 —— 这是偶发故障不是「查无此数据」，下次还要重试 */
+        failed++; noteFail(entry.title, '请求失败:' + (err && err.message || '?'));
+        s.batchDone++; updateAuditBtn();
+      }));
+    });
+    s.batchSize = tasks.length;
+    s.batchDone = 0;
+    updateAuditBtn();
+    if (!tasks.length) {
+      s.phase = 'done'; updateAuditBtn();
+      notify('本批无可补全条目（' + skipped + ' 条已跳过），体检结束', 'ok');
+      return;
+    }
+    Promise.all(tasks).then(function () {
+      renderAll();
+      var left = s.total - s.cursor;
+      var msg = '第 ' + s.batchNo + ' 批完成：补入 ' + changed + ' 条';
+      if (skipped) msg += '、跳过 ' + skipped;
+      if (failed) msg += '、失败 ' + failed;
+      if (marked && !changed) msg += '、标记 ' + marked + ' 条为「AI未找到」';
+      /* 判据必须看真实 pending（dirtyTypes），不能用 marked 计数：
+         marked 只是"打算标"，recordItem 失败时它照样加了，此时提交按钮是灰的，
+         若据此进 awaitSubmit 就会卡在"请提交"再也走不了 —— 那正是老注释里说的死局。 */
+      if (!changed && !dirtyTypes().length) {
+        // 没有任何真实改动 = 没有 pending = 提交按钮仍是灰的。
+        // 绝不能进 awaitSubmit 让用户卡在"请提交"，否则就是死局。
+        s.phase = 'idle'; updateAuditBtn(); syncToolbar();
+        var detail = failReasons.length ? '｜明细：' + failReasons.join('；') : '';
+        if (failed) notify(msg + '。本批未产生改动，提交按钮不会亮；请稍后点「全库体检补全」重试' + detail, 'err', 20000);
+        else notify(msg + '。本批 AI 没给出可填的新资料' + detail, 'err', 20000);
+        return;
+      }
+      // 有改动：强制同步按钮态，保证☁️提交可点（双保险，不依赖调用时序）
+      syncToolbar();
+      var submitBtn = $('btnSubmit');
+      if (submitBtn && dirtyTypes().length) submitBtn.removeAttribute('disabled');
+      if (left > 0) {
+        s.phase = 'awaitSubmit'; updateAuditBtn();
+        msg += '。还剩 ' + left + ' 条（约 ' + Math.ceil(left / AUDIT_BATCH) + ' 批），请先点☁️提交，之后自动继续';
+        if (submitBtn) submitBtn.classList.add('on');   // 高亮提示去点提交
+      } else {
+        s.phase = 'done'; updateAuditBtn();
+        msg += '。全部完成，记得点☁️提交';
+      }
+      notify(msg, 'ok');
+    }).catch(function (e) {
+      s.phase = 'awaitSubmit'; updateAuditBtn();
+      notify('本批补全异常：' + e.message + '，请提交后重试', 'err');
+    });
+  }
+  /** 由 doSubmit 成功回调调用：闸门放行，自动开下一批 */
+  function onAuditSubmitDone() {
+    var s = auditState;
+    if (s.phase !== 'awaitSubmit') return;
+    var left = s.total - s.cursor;
+    if (!left) {
+      s.phase = 'done'; updateAuditBtn();
+      notify('✅ 全库补全已全部完成，共补入 ' + s.filled + ' 条', 'ok');
+      return;
+    }
+    notify('已提交，自动开始第 ' + (s.batchNo + 1) + ' 批（剩 ' + left + ' 条）…', 'ok');
+    fillAuditBatch();
+  }
+
   function renderAll() {
     renderHeader();
     renderTypeTabs();
@@ -509,6 +860,7 @@
     state.type = type;
     state.status = 'all';
     state.limit = 80;
+    clearSelection();
     try { localStorage.setItem(LS_TYPE, type); } catch (e) { /* ignore */ }
     loadTypeData(type);
   }
@@ -537,11 +889,13 @@
   }
   function enterAdmin() {
     state.admin = true;
+    clearSelection();
     try { localStorage.setItem(LS_ADMIN, '1'); } catch (e) { /* ignore */ }
     syncAdminUI(); renderStatusTabs(); renderGrid(); syncToolbar();
   }
   function leaveAdmin() {
     state.admin = false;
+    clearSelection();
     if (state.status === 'deleted') state.status = 'all';
     try { localStorage.setItem(LS_ADMIN, '0'); } catch (e) { /* ignore */ }
     syncAdminUI(); renderStatusTabs(); renderGrid(); syncToolbar();
@@ -660,6 +1014,11 @@
       + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">' + rating + '</div>'
       + (it.summary ? '<div class="detail-summary">' + esc(it.summary) + '</div>' : '')
       + '<div class="detail-meta">' + meta.join('') + '</div>'
+      + (state.admin && aiExhausted(it) && stillEmptyOf(it, AUDIT_FIELDS).length
+        ? '<div style="opacity:.65;font-size:13px;margin-top:6px">🤖 AI 已查找过，未能补全：'
+          + esc(stillEmptyOf(it, AUDIT_FIELDS).map(function (k) { return FIELD_CN[k] || k; }).join('、'))
+          + '（需人工补充）</div>'
+        : '')
       + '<div class="md-body">' + md(it.comment) + '</div>'
       + (it.link ? '<div style="margin-top:14px;text-align:center"><a class="btn primary" href="' + esc(it.link) + '" target="_blank" rel="noopener">🔗 前往链接</a></div>' : '')
       + '</div>'
@@ -678,6 +1037,40 @@
    * 添加 / 编辑表单
    * ========================================================= */
   var formRating = '';
+  function callAiPrefill(title, type, need) {
+    // need = 当前缺的字段；后端据此判断库内同名条目是真资料还是"半壳"，避免残缺库记录堵住 AI
+    var body = { title: title, type: type };
+    if (Array.isArray(need) && need.length) body.need = need;
+    var init = {
+      method: 'POST', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    };
+    var tk = window.MisakaAuth ? MisakaAuth.token() : '';
+    if (tk) init.headers.Authorization = 'Bearer ' + tk;
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) { init.signal = ctrl.signal; timer = setTimeout(function () { ctrl.abort(); }, 90000); }
+    return fetch(apiUrl() + '/media/aiprefill', init)
+      .then(function (r) {
+        return r.text().then(function (txt) {
+          var j = null;
+          try { j = JSON.parse(txt); } catch (e) { throw new Error('响应不是 JSON（HTTP ' + r.status + '）'); }
+          if (!r.ok || !j.ok) throw new Error(j.msg || ('HTTP ' + r.status));
+          return j;
+        });
+      })
+      .catch(function (e) {
+        throw new Error(e && e.name === 'AbortError' ? 'AI 预填超时，请重试' : (e && e.message ? e.message : '网络错误'));
+      })
+      .then(function (j) {
+        if (timer) clearTimeout(timer);
+        return j;
+      }, function (e) {
+        if (timer) clearTimeout(timer);
+        throw e;
+      });
+  }
   function openForm(id) {
     var it = null;
     var arr = curItems();
@@ -695,7 +1088,8 @@
       + (isEdit ? '<button class="btn danger act-del2" type="button">删除</button>' : '')
       + '<button class="close" type="button">✕</button></div>'
       + '<div class="m-body">'
-      + '<div class="form-row"><label>标题 / 名称 <span class="req">*</span></label>'
+      + '<div class="form-row"><label>标题 / 名称 <span class="req">*</span>'
+      + '<button type="button" class="mini-btn" id="fAiPrefill" style="float:right">✨ AI 预填</button></label>'
       + '<input type="text" id="fTitle" maxlength="200" placeholder="如：孤独摇滚！"></div>'
       + '<div class="form-row form-2col">'
       + '<div><label>状态</label><select id="fStatus"></select></div>'
@@ -742,7 +1136,8 @@
       { v: 'doing', label: '▶️ ' + (t.doing || '在看') },
       { v: 'done', label: '✅ ' + (t.done || '看过') }
     ].map(function (o) { return '<option value="' + o.v + '">' + o.label + '</option>'; }).join('');
-    statusSel.value = it ? it.status : (state.status !== 'all' && state.status !== 'deleted' ? state.status : 'wanted');
+    statusSel.value = it ? it.status : 'doing';
+    if (!it) mask.querySelector('#fAdded').value = todayStr();
 
     if (it) {
       mask.querySelector('#fTitle').value = it.title || '';
@@ -769,9 +1164,61 @@
     });
 
     mask.querySelector('#fTitle').focus();
+    var aiBtn = mask.querySelector('#fAiPrefill');
+    aiBtn.addEventListener('click', function () {
+      var title = mask.querySelector('#fTitle').value.trim();
+      if (!title) { notify('先填标题，AI 才知道查什么', 'err'); mask.querySelector('#fTitle').focus(); return; }
+      aiBtn.disabled = true;
+      aiBtn.textContent = '预填中…';
+      // 只把当前空着的字段作为 need 传给后端，避免库内半壳条目（缺这些字段）堵住 AI
+      var formNeed = [];
+      [['#fYear', 'year'], ['#fCreator', 'creator'], ['#fRegion', 'region'],
+       ['#fTags', 'tags'], ['#fSummary', 'summary'], ['#fLink', 'link']].forEach(function (pair) {
+        var el = mask.querySelector(pair[0]);
+        if (el && !String(el.value || '').trim()) formNeed.push(pair[1]);
+      });
+      callAiPrefill(title, state.type, formNeed).then(function (j) {
+        var filled = 0;
+        function fill(id, v) {
+          var el = mask.querySelector(id);
+          if (el && !String(el.value || '').trim() && v) { el.value = v; filled++; }
+        }
+        fill('#fYear', j.year);
+        fill('#fCreator', j.creator);
+        fill('#fRegion', j.region);
+        fill('#fTags', Array.isArray(j.tags) ? j.tags.join(', ') : '');
+        fill('#fSummary', j.summary);
+        fill('#fLink', j.link);
+        if (!filled) {
+          // 没填任何字段有两种可能：字段本来就填满了，或返回资料全是空的——别一概说"没找到"
+          var gotSomething = [j.year, j.creator, j.region, j.summary].some(function (v) { return v && String(v).trim(); })
+            || (Array.isArray(j.tags) && j.tags.length > 0) || !!(j.link && String(j.link).trim());
+          notify(gotSomething
+            ? '这些字段你都填好了，AI 不覆盖已有内容'
+            : '没找到这部作品的资料（库里同名条目也是空的，AI 也没认出来），请换个更准确的全名或手动填写', 'err');
+          return;
+        }
+        notify(j.source === 'library'
+          ? '已从媒体库找到同名条目，资料已填入（封面未动）'
+          : 'AI 预填完成，请检查后保存（封面未动）', 'ok');
+      }).catch(function (e) {
+        notify('AI 预填失败：' + e.message, 'err');
+      }).then(function () {
+        aiBtn.disabled = false;
+        aiBtn.textContent = '✨ AI 预填';
+      });
+    });
     mask.querySelector('.close').addEventListener('click', function () { mask.remove(); });
     mask.querySelector('.act-cancel').addEventListener('click', function () { mask.remove(); });
-    mask.addEventListener('click', function (e) { if (e.target === mask) mask.remove(); });
+    // 点遮罩空白关窗：必须「按下时」也落在遮罩本体上才算。
+    // 否则在输入框里拖选文字、鼠标滑出卡片后松开，click 的 target 会被算成
+    // 鼠标按下与松开两处的最近共同祖先（正是 mask 本身），被误判成「点了空白处」而关窗丢数据。
+    var downOnMask = false;
+    mask.addEventListener('mousedown', function (e) { downOnMask = (e.target === mask); });
+    mask.addEventListener('click', function (e) {
+      if (downOnMask && e.target === mask) mask.remove();
+      downOnMask = false;
+    });
 
     mask.querySelector('.act-preview').addEventListener('click', function () {
       var old = mask.querySelector('.md-preview-box');
@@ -825,6 +1272,9 @@
       added: mask.querySelector('#fAdded').value.trim()
     };
     if (isEdit && oldItem.deleted) { rec.deleted = true; rec.deletedAt = oldItem.deletedAt; }
+    /* rec 是重建的干净对象，这里必须把 AI 体检标记带过去 ——
+       否则人工编辑一次就把「已找过、补不出来」的记录抹掉，下轮体检又整批重跑。 */
+    if (isEdit && oldItem.ai) rec.ai = oldItem.ai;
     var type = state.type, pool = pools[type];
     var wasPrivate = !!(isEdit && oldItem.private);
     var items = pool.items;
@@ -891,8 +1341,18 @@
     });
   }
   function doSubmit() {
+    if (auditState.phase === 'filling' || auditState.phase === 'scanning') {
+      notify('本批正在补全中，请等本批跑完再提交', 'err'); return;
+    }
     var types = dirtyTypes();
-    if (!types.length) { notify('没有待提交的改动', 'ok'); return; }
+    if (!types.length) {
+      notify('没有待提交的改动', 'ok');
+      if (auditState.phase === 'awaitSubmit') {
+        auditState.phase = 'idle'; updateAuditBtn();
+        notify('体检任务已暂停（草稿被清空），可重新点「全库体检补全」', 'err');
+      }
+      return;
+    }
     var total = 0;
     types.forEach(function (t) { total += pools[t].pending.length; });
     if (!confirm('将把 ' + types.length + ' 个类型、共 ' + total + ' 处改动提交到云端。\n提交后访客立刻可见，确定？')) return;
@@ -906,6 +1366,7 @@
     chain.then(function () {
       renderAll();
       notify('☁️ 全部提交完成：' + names.join('、'), 'ok');
+      onAuditSubmitDone();   // 体检闸门：提交成功后自动开下一批
     }).catch(function (e) {
       if (e.code === 'auth') { MisakaAuth.clearToken(); lockPrivate(); state.admin = false; syncAdminUI(); }
       notify('提交失败：' + e.message, 'err');
@@ -1810,6 +2271,7 @@
       if (!b) return;
       state.status = b.getAttribute('data-status');
       state.limit = 80;
+      clearSelection();
       renderAll(); saveFilterPref();
     });
     $('sortSelect').addEventListener('change', function () {
@@ -1819,7 +2281,7 @@
     $('searchInput').addEventListener('input', function () {
       var self = this;
       clearTimeout(deb);
-      deb = setTimeout(function () { state.keyword = self.value; state.limit = 80; renderGrid(); saveFilterPref(); }, 200);
+      deb = setTimeout(function () { state.keyword = self.value; state.limit = 80; clearSelection(); renderGrid(); saveFilterPref(); }, 200);
     });
     $('btnLoadMore').addEventListener('click', function () { state.limit += 80; renderGrid(); });
 
@@ -1831,6 +2293,7 @@
     $('btnLock').addEventListener('click', function () {
       if (!state.admin) return;
       state.admin = false;
+      clearSelection();
       lockPrivate();
       try { localStorage.setItem(LS_ADMIN, '0'); } catch (e) { /* ignore */ }
       renderAll();
@@ -1838,6 +2301,8 @@
     });
     $('btnAdd').addEventListener('click', function () { if (state.admin) openForm(null); });
     $('btnSubmit').addEventListener('click', function () { if (state.admin) doSubmit(); });
+    var ba = $('btnAudit');
+    if (ba) ba.addEventListener('click', function () { if (state.admin) startAudit(); });
     $('btnExport').addEventListener('click', function () { if (state.admin) doExport(); });
     $('btnImport').addEventListener('click', function () { if (state.admin) $('importFile').click(); });
     $('importFile').addEventListener('change', function () {
@@ -1846,11 +2311,37 @@
     });
     $('btnReset').addEventListener('click', function () { if (state.admin) doReset(); });
 
+    /* 批量操作 */
+    var batchBar = $('batchBar');
+    if (batchBar) {
+      batchBar.addEventListener('click', function (e) {
+        if (!state.admin) return;
+        var sb = e.target.closest('.batch-status');
+        if (sb) { batchSetStatus(sb.getAttribute('data-status')); return; }
+      });
+    }
+    var bp = $('btnBatchPrivate');
+    if (bp) bp.addEventListener('click', function () { if (state.admin) batchSetPrivate(); });
+    var bai = $('btnBatchAi');
+    if (bai) bai.addEventListener('click', function () { if (state.admin) batchAiFill(); });
+    var bc = $('btnBatchClear');
+    if (bc) bc.addEventListener('click', function () { clearSelection(); renderGrid(); });
+
+    $('grid').addEventListener('change', function (e) {
+      var cb = e.target.closest('.card-check');
+      if (!cb) return;
+      var id = cb.getAttribute('data-id');
+      if (cb.checked) state.selected[id] = true; else delete state.selected[id];
+      var card = cb.closest('.card');
+      if (card) card.classList.toggle('is-picked', !!cb.checked);
+      syncBatchBar();
+    });
     $('grid').addEventListener('click', function (e) {
       var edit = e.target.closest('.act-edit');
       var del = e.target.closest('.act-del');
       var res = e.target.closest('.act-restore');
       var card = e.target.closest('.card');
+      if (e.target.closest('.card-pick')) return;   // 勾选框不触发详情
       if (edit) { openForm(edit.getAttribute('data-id')); return; }
       if (res) {
         var rit = findItem(res.getAttribute('data-id'));

@@ -20,9 +20,10 @@
  *   POST /res/uploadurl         带 token · 签发云存储上传凭证
  *   POST /res/filemeta          带 token · 读云存储文件信息（大小等）
  *   POST /res/probe             带 token · 云存储链路自检（阶段 1 调试用）
- *   GET  /atlas/list            公开 · 历史地图实体清单（支持 ?id= / ?since= 增量）
+ *   GET  /atlas/list            公开 · 历史地图实体（?id= / ?ids= / ?layer= / ?year= / ?origin= / ?fields=meta）
+ *   GET  /atlas/bootstrap       公开 · 首屏一次取全（9 层名录 + 用户增量 + 当年疆域/事件）
  *   POST /atlas/ops             带 token · 实体批量写入（先整批校验再整批落库）
- *   GET  /atlas/health          公开 · 集合自检（部署后验证用）
+ *   GET  /atlas/health          公开 · 集合自检（?stats=1 附带按层计数）
  *
  *   [AI 只读接口 · 2026-10-16 加]  —— 给外部 AI 按需读取，只读、不给写
  *   GET  /ai                    带只读 token · 数据集目录（第 0 层：有什么、怎么读）
@@ -160,6 +161,22 @@ const POST_PATH_PREFIX = '/p/';       // 文章永久链接前缀（_config.yml:
 const SITE_TITLE_SUFFIX = ' | YOUR-NAME'; // counter 里的 title 带站点后缀，展示前裁掉
 let statCache = { at: 0, items: [] }; // 模块级：同一实例内跨请求复用
 
+/* ---- 导航点击统计（/menu/hit + /menu/top）----
+   一条点击一个文档，存 menu_clicks 集合：{ path, name, ts, ip }。
+   免 token 匿名可写（跟 /people/hit 同款安全边界）：
+   白名单 path（只记 / 开头的站内路径）/ name 长度 / 同 IP + path 60s 去重 /
+   每 IP 每分钟 60 次有效计数闸。
+   查询侧 get /menu/top 匿名只读，模块级缓存 1 分钟，返回累计排行 + 最近点击。
+   ⚠️ 去重状态持久化在 menu_clicks 的 _meta 文档里（不用模块级 Map，跨实例看不见）。 */
+const MENU_COLL = 'menu_clicks';
+const META_DOC_ID = '_meta';
+const MENU_DEDUP_MS = 60 * 1000;
+const MENU_IP_MAX = 60;
+const MENU_TOP_LIMIT = 20;       // 排行最多返回多少条
+const MENU_RECENT_LIMIT = 10;    // 最近点击最多返回多少条
+const MENU_CACHE_MS = 60 * 1000;
+let menuCache = { at: 0, top: [], recent: [] }; // 模块级缓存
+
 /* =========================================================
  * 资源下载（/res）—— 第 6 个数据集
  * ---------------------------------------------------------
@@ -176,7 +193,7 @@ const RES_MAX_UPLOAD = 100 * 1024 * 1024;   // 页面上传上限 100 MB（更�
 const RES_PATH_RE = /^[A-Za-z0-9._\-\/\u4e00-\u9fa5]{1,200}$/;
 const RES_SLUG_RE = /^[A-Za-z0-9._\-]{1,64}$/;
 /* 云存储桶名（含 APPID 后缀）。fileID 的真实拼法由 /res/probe 实测确认 */
-const RES_BUCKET = 'YOUR-ENV-BUCKET';
+const RES_BUCKET = 'YOUR-ENV-ID';
 /**
  * ⚠️ 必须**惰性求值**，不能在模块作用域算好。
  * `process.env.TCB_ENV` 由运行时在模块加载**之后**才注入 ——
@@ -401,7 +418,44 @@ async function routeHealth() {
     service: 'misaka-api',
     /* 42：语音记录只读改为共用站点 token（目录页不再给 401 的地址）。
        改版本号是为了让「线上是否是新代码」可判定 —— 41 及以前是独立 token 版本。 */
-    version: 47,
+    /* 52：资源下载页 AI 补全（/res/aiprefill）—— 与媒体库同款 hy4-flash，
+       六个客观字段（分类/费用/平台/官网/图标/说明），后端枚举归一化防野值。 */
+    /* 53：hy4-flash 关闭默认深度思考（thinking:{type:'disabled'}）——
+       思考 token 计入 completion 但不在 textStream 里，实测冷门条目 3037→72 token、27.6s→3.5s。 */
+    /* 54：导航点击统计 —— /menu/hit（匿名写、IP+path 60s 去重）+ /menu/top（匿名读、1 分钟缓存），
+       数据存 menu_clicks 集合，数据看板第 5 页签展示。 */
+    /* 55：修复 menu 点击写入结构 —— 服务端 SDK 的 add() 直接传文档对象，不包 data；
+       54 版多套一层 data 导致 /menu/top 读不到（已清理脏数据）。 */
+    /* 56：云中转（/relay/*，9 条）—— 文字暂存 + 文件 P2P 中继。
+       文件本体不经本函数，只转 WebRTC 信令，所以再大的文件也不吃云函数资源。
+       鉴权复用 authOf（博客登录态），不另建密码；集合 relay_text / relay_offer / relay_filelog。 */
+    /* 57：云中转 SDP 取值加固 —— 56 用 String(body.sdp)，客户端若传
+       RTCSessionDescription 对象会静默变成 "[object Object]" 入库，
+       直到对端 setRemoteDescription 才报错。57 起对象形态也收（取 .sdp）。
+       升号是为了让 56→57 可判定：56 的包已经发出去过。 */
+    /* 58：云中转补两件事 ——
+       ① 云端应急中转（/relay/cloud/prepare + /relay/claim）：P2P 打不通时的退路。
+          文件由浏览器直传对象存储，云函数只发凭证、签下载链接，不碰字节。
+          额度：单文件 30MB / 一次 10 个 / 单次 100MB / 每日 300MB；2 小时过期连文件一起删。
+       ② 在线设备列表：poll 带 hb=1 时写心跳，90 秒内算在线（不每次轮询都写库）。
+       同时修一个真 bug：sweepOffers 的 5 分钟清理会连 cloud 记录一起删，
+       而文件还在存储里 —— 用户会看到「记录不存在」且留下孤儿文件。 */
+    /* 59：云中转修「待接收卡片闪几秒就消失」——
+       58 的 poll 只发增量（createdAt > offerSince），而前端是整体替换 S.offers，
+       第二轮 poll 增量为空就把还在的卡片全清了。
+       59 起 poll 额外返回 live[]（此刻所有活着的 id + 取走次数 + 过期时间，约 60B/条），
+       完整对象（含 SDP）仍然只发新增的，前端按 id 合并。
+       附带：claimer 非空的 offer 不再返回，跨设备取走后旧卡片会真的消失。 */
+    /* 60：资源 AI 补全不再返回 icon —— 模型给不出「图标直达 URL」，只会编一个
+       看起来像的地址；错图标比没图标更糟（前端 onerror 只救得了加载失败，
+       救不了「能加载但不是这个软件」）。改回 5 个字段，icon 恒空走人工。 */
+    /* 61：照片墙分类拆分 —— 创作(art) 拆为 draw 绘画 / game 游戏截图 / ai AI制图；
+       PHOTOS_CATS 补新枚举并保留 art（老照片 path 仍在 photos/art/ 下，删除校验要认）。
+       不动存储路径、不搬文件。 */
+    /* 65：轨迹图层 —— /map/tracks（GET 读整包密文 / POST 分片上传），
+       都只认登录 token；密文存 media 集合的 map_tracks + map_tracks_p* 文档，
+       浏览器用主密码密钥解密。匿名访问一律 401，不泄露条数。 */
+    version: 65,
     time: new Date().toISOString(),
     configured: { password: !!hash, tokenSecret: !!TOKEN_SECRET, passwordFromDb: hash !== MAIN_PASS_HASH },
     /* ⚠️ 路由清单**由 ROUTE_TABLE 派生**，不在这里手写。
@@ -555,6 +609,89 @@ async function routeList(event, headers, fixedKey) {
   if (Array.isArray(doc.categories)) out.categories = doc.categories;
   if (doc.config && typeof doc.config === 'object') out.config = doc.config;
   return ok(out);
+}
+
+/* =========================================================
+ * 轨迹图层（/map/tracks，2026-12-29 加）
+ * ---------------------------------------------------------
+ * 形态：一份**主密码 AES-256-GCM 加密的「轨迹包」**（明文是 JSON 字符串：
+ *   {v,crs,count,km,tracks:[{t,d,s,e,p}]}；p 为 GCJ-02 的 encoded polyline）。
+ * 存储（media 集合）：
+ *   _id='map_tracks'         清单 { parts, bytes, count, km, gen, kdf, updatedAt }
+ *   _id='map_tracks_p0'..    分片 { data } —— 每片 ≤ 64KB，绕开网关 ~100KB 的请求体上限
+ * 规则：
+ *   · GET  必须**有效登录 token** 才下发整包密文；匿名 401，连条数/是否存在都不告诉访客。
+ *   · POST 同样只认登录态；分片按 index 幂等覆盖写，最后一片带 final:true 时才写清单
+ *     （顺序反了会出现「清单已指新包、分片还是旧包」的坏窗口）。
+ *   · 不走 /map/ops、不加 rev 乐观锁：轨迹包只由发布脚本整包覆盖，没有多处编辑场景。
+ *   · 密文在浏览器用 sessionStorage 里的主密码密钥解开，云端与 token 都看不到明文。
+ * ========================================================= */
+const MAP_TRACKS_KEY = 'map_tracks';
+const MAP_TRACKS_PART_PREFIX = 'map_tracks_p';
+const MAP_TRACKS_MAX_PARTS = 32;
+
+async function routeMapTracksGet(event, headers) {
+  const a = await authOf(headers);
+  if (!a) return fail(401, '需要登录后才能查看轨迹');
+  let manifest = null;
+  try { manifest = await readDoc(MEDIA_COLL, MAP_TRACKS_KEY); } catch (e) { manifest = null; }
+  if (!manifest || !manifest.parts) return ok({ exists: false, count: 0 });
+  const total = Number(manifest.parts) || 0;
+  if (total < 1 || total > MAP_TRACKS_MAX_PARTS) return fail(500, '轨迹清单损坏');
+  const jobs = [];
+  for (let i = 0; i < total; i++) {
+    jobs.push(readDoc(MEDIA_COLL, MAP_TRACKS_PART_PREFIX + i).catch(function () { return null; }));
+  }
+  const docs = await Promise.all(jobs);
+  let blob = '';
+  for (let i = 0; i < total; i++) {
+    const d = docs[i];
+    if (!d || typeof d.data !== 'string') return fail(500, '轨迹分片缺失：' + i);
+    blob += d.data;
+  }
+  return ok({
+    exists: true,
+    blob: blob,
+    parts: total,
+    count: Number(manifest.count) || 0,
+    km: Number(manifest.km) || 0,
+    kdf: manifest.kdf || null,
+    updatedAt: manifest.updatedAt || null
+  });
+}
+
+async function routeMapTracksPut(event, headers) {
+  const a = await authOf(headers);
+  if (!a) return fail(401, '登录态无效或已过期，请重新登录');
+  let body;
+  try { body = parseBody(event); } catch (e) { return fail(400, '请求体解析失败：' + e.message); }
+  const total = Number(body.total);
+  const index = Number(body.index);
+  const chunk = body.chunk;
+  if (!isFinite(total) || Math.floor(total) !== total || total < 1 || total > MAP_TRACKS_MAX_PARTS) {
+    return fail(400, 'total 不合法（1~' + MAP_TRACKS_MAX_PARTS + ' 的整数）');
+  }
+  if (!isFinite(index) || Math.floor(index) !== index || index < 0 || index >= total) {
+    return fail(400, 'index 不合法（0~' + (total - 1) + '）');
+  }
+  if (typeof chunk !== 'string' || !chunk || chunk.length > 80000) {
+    return fail(400, 'chunk 不合法（非空字符串且 ≤ 80000 字符）');
+  }
+  const now = new Date().toISOString();
+  await upsertDoc(MEDIA_COLL, MAP_TRACKS_PART_PREFIX + index, { data: chunk, updatedAt: now });
+  if (body.final === true) {
+    if (!body.kdf || typeof body.kdf !== 'object') return fail(400, '缺少 kdf');
+    await upsertDoc(MEDIA_COLL, MAP_TRACKS_KEY, {
+      parts: total,
+      bytes: Number(body.bytes) || 0,
+      count: Number(body.count) || 0,
+      km: Number(body.km) || 0,
+      gen: String(body.gen || '').slice(0, 64),
+      kdf: body.kdf,
+      updatedAt: now
+    });
+  }
+  return ok({ index: index, total: total, final: body.final === true });
 }
 
 /** 校验并应用一批 op；返回新增/更新计数 */
@@ -766,6 +903,139 @@ function cleanStatTitle(t) {
     s = s.slice(0, -SITE_TITLE_SUFFIX.length).trim();
   }
   return s;
+}
+
+/* =========================================================
+ * 导航点击统计（/menu/hit + /menu/top）
+ * ---------------------------------------------------------
+ * /menu/hit 免 token 匿名可写，安全边界自兜：
+ *   path 白名单（只记 / 开头的站内路径）/ name 长度 / 同 IP+path 60s 去重 /
+ *   每 IP 每分钟 60 次有效计数闸。去重表持久化在 _meta 文档，跨实例可见。
+ * /menu/top 匿名只读：按 path 聚合出累计排行，另取最近 N 笔点击，缓存 1 分钟。
+ * 每条点击一个文档（menu_clicks），_meta 文档单独存去重状态，不参与统计。
+ * ========================================================= */
+
+/** 剪枝去重表 {key: [windowStartMs, count]} —— 只留窗口内的，防无限膨胀 */
+function menuPrune(src, now) {
+  const out = {};
+  if (src && typeof src === 'object') {
+    Object.keys(src).forEach(function (k) {
+      const v = src[k];
+      if (Array.isArray(v) && isFinite(Number(v[0])) && now - Number(v[0]) < MENU_DEDUP_MS) {
+        out[k] = [Number(v[0]), Number(v[1]) || 0];
+      }
+    });
+  }
+  return out;
+}
+
+/**
+ * POST /menu/hit —— 记一笔导航点击。
+ * body: { path: '/rank/', name: '数据看板' }
+ */
+async function routeMenuHit(event, headers) {
+  let body;
+  try { body = parseBody(event); } catch (e) { return fail(400, '请求体解析失败：' + e.message); }
+
+  const path = String(body.path || '').trim().slice(0, 120);
+  if (!path || path.charAt(0) !== '/' || path.indexOf('//') === 0) return fail(400, '非法 path');
+  const name = String(body.name || '').trim().slice(0, 40);
+
+  const ip = clientIp(event, headers) || 'unknown';
+  const ipField = ip.replace(/\./g, '_');   // Mongo 字段名不能含 .
+  const key = (ipField + '|' + path).slice(0, 200);
+  const now = Date.now();
+
+  let meta = null;
+  try { meta = await readDoc(MENU_COLL, META_DOC_ID); } catch (e) { meta = null; }
+
+  // 请求总量闸：每 IP 每分钟 60 次有效计数
+  const keep = menuPrune(meta && meta.hitIp, now);
+  const bucket = keep[ipField];
+  if (!Array.isArray(bucket) || now - Number(bucket[0]) > MENU_DEDUP_MS) {
+    keep[ipField] = [now, 1];
+  } else if (Number(bucket[1]) >= MENU_IP_MAX) {
+    return fail(429, '太频繁了，稍后再试');
+  } else {
+    keep[ipField] = [Number(bucket[0]), Number(bucket[1]) + 1];
+  }
+
+  // 同 IP + path 60s 去重：命中就只更新 meta，不写点击
+  // ⚠️ set() 是整份覆盖，必须把 seen 一起写回去，否则 hitAt 被抹掉 → 下次不去重
+  const seen = menuPrune(meta && meta.hitAt, now);
+  if (seen[key] !== undefined) {
+    try {
+      await db.collection(MENU_COLL).doc(META_DOC_ID).set({ hitAt: seen, hitIp: keep });
+    } catch (e) { /* 闸写失败不影响主流程 */ }
+    return ok({ deduped: true });
+  }
+  seen[key] = [now, 1];
+
+  try {
+    await db.collection(MENU_COLL).add({
+      path: path, name: name, ts: now, ip: ipField
+    });
+    // _meta 文档可能不存在：set() 在不存在时创建、存在时整份覆盖（去重表每次全量重写）
+    await db.collection(MENU_COLL).doc(META_DOC_ID).set({ hitAt: seen, hitIp: keep });
+  } catch (e) {
+    return fail(500, '记录失败：' + ((e && e.message) || e));
+  }
+  return ok({ deduped: false });
+}
+
+/**
+ * GET /menu/top?limit=N —— 累计排行 + 最近点击（匿名只读）
+ * 返回 { ok, source:'menu_clicks', cached, total, items:[{path,name,count,lastAt}], recent:[{path,name,ts}] }
+ */
+async function routeMenuTop(event) {
+  const q = event.queryStringParameters || {};
+  let limit = parseInt(q.limit, 10);
+  if (!isFinite(limit) || limit <= 0) limit = MENU_TOP_LIMIT;
+  if (limit > MENU_TOP_LIMIT) limit = MENU_TOP_LIMIT;
+
+  const now = Date.now();
+  if (menuCache.items && menuCache.items.length && now - menuCache.at < MENU_CACHE_MS) {
+    return ok({
+      source: 'menu_clicks', cached: true, updatedAt: menuCache.at,
+      total: menuCache.total, items: menuCache.items.slice(0, limit),
+      recent: menuCache.recent
+    });
+  }
+
+  let rows = [];
+  try {
+    const r = await db.collection(MENU_COLL).orderBy('ts', 'desc').limit(500).get();
+    rows = Array.isArray(r.data) ? r.data : (r.data ? [r.data] : []);
+  } catch (e) {
+    return ok({
+      source: 'menu_clicks', cached: false, updatedAt: now, total: 0,
+      items: [], recent: [], degraded: String((e && e.message) || e)
+    });
+  }
+
+  const agg = {};
+  const recent = [];
+  rows.forEach(function (row) {
+    if (!row || row.path === undefined) return;             // 跳过 _meta 文档
+    const path = String(row.path || '');
+    if (!path || path.charAt(0) !== '/') return;
+    const ts = Number(row.ts) || 0;
+    const name = String(row.name || '');
+    if (!agg[path]) agg[path] = { path: path, name: name, count: 0, lastAt: ts };
+    agg[path].count += 1;
+    if (ts > agg[path].lastAt) agg[path].lastAt = ts;
+    if (!agg[path].name && name) agg[path].name = name;
+    if (recent.length < MENU_RECENT_LIMIT) recent.push({ path: path, name: name, ts: ts });
+  });
+
+  const items = Object.keys(agg).map(function (k) { return agg[k]; });
+  items.sort(function (a, b) { return b.count - a.count || b.lastAt - a.lastAt; });
+
+  menuCache = { at: now, items: items, recent: recent, total: items.length };
+  return ok({
+    source: 'menu_clicks', cached: false, updatedAt: now,
+    total: items.length, items: items.slice(0, limit), recent: recent
+  });
 }
 
 /* =========================================================
@@ -1630,7 +1900,9 @@ async function routePeopleUploadUrl(event, headers) {
  * 照片墙（/photos）路由实现
  * ---------------------------------------------------------
  * 与 res / people 共用同一个私有桶，但**前缀独立**为 photos/：
- *   photos/<cat>/<名字>.<ext>      原图，cat ∈ photo（摄影）| group（合影）| art（创作）
+ *   photos/<cat>/<名字>.<ext>      原图，cat ∈ photo（摄影）| group（合影）| draw（绘画）| game（游戏截图）| ai（AI制图）
+ *                                  （2026-12-18 起原 art「创作」拆成 draw/game/ai；art 是历史分类——
+ *                                   老照片只改了 cat 元数据、path 仍在 photos/art/ 下，删除校验仍需认它）
  *
  * 与另外两个存储模块的区别（这是它能大幅简化的原因）：
  *   1. **全公开，没有 priv 维度** —— 不加密、不需要 secrets.js、也不做任何脱敏
@@ -1643,7 +1915,7 @@ async function routePeopleUploadUrl(event, headers) {
  *      而那会让 res/ 的付费资源与 people/priv/ 的私密写真一起裸奔，绝不可取。
  * ========================================================= */
 const PHOTOS_PREFIX = 'photos/';
-const PHOTOS_CATS = ['photo', 'group', 'art'];
+const PHOTOS_CATS = ['photo', 'group', 'art', 'draw', 'game', 'ai'];
 const PHOTOS_URL_TTL = 24 * 3600;              // 24h（getTempFileURL 的 maxAge 上限）
 const PHOTOS_CACHE_MS = 5 * 60 * 1000;         // 签名结果实例级缓存，避免每次访问都签一轮
 const PHOTOS_MAX_UPLOAD = 20 * 1024 * 1024;    // 单张上限 20 MB
@@ -1824,7 +2096,7 @@ async function routePhotosPhotoDel(event, headers) {
  * ---------------------------------------------------------
  * ⚠️ 路径写法：网关已剥掉 `/api` 前缀（见文件头注释），
  *    所以这里注册的是 `/ai`、`/ai/timelog`…，
- *    而**要贴进提示词的完整地址是 `https://<host>/api/ai?token=…`**。
+ *    而**用户要贴进提示词的完整地址是 `https://<host>/api/ai?token=…`**。
  *    两者差一个 `/api`，别搞混（目录里会直接给出绝对地址，AI 不用自己拼）。
  *
  * 目的：让「一段提示词复制到任何 AI 都能用」成为现实 ——
@@ -1892,6 +2164,18 @@ const TL_WRITETOKEN_DOC = 'app';
      不该逼着用户重新配一次手机 App。 */
 const TODO_WRITETOKEN_COLL = 'todo_writetoken';   // 单文档 'ai'：AI 写待办专用 token
 const TODO_WRITETOKEN_DOC = 'ai';
+/* 学习库写 token（2026-11-27 加）：MCP 回写复习结果 / AI 就地建题。
+   ★ 独立一张表而不是复用 todo_writetoken —— 两把钥匙分开，吊销互不影响。
+     合成一把的话，「我撤了 AI 改我日程的权限」会顺手把「AI 记生词」也关掉，
+     而这两件事的信任程度根本不同：一个会改你的日程，一个只是记一笔。 */
+const LEARN_WRITETOKEN_COLL = 'learn_writetoken';
+const LEARN_WRITETOKEN_DOC = 'ai';
+/* 思想集写 token（2026-12-04 加）：AI 往思想集里写条目 / 改正文 / 连关系。
+   ★ 同样独立一张表。这把钥匙的特殊之处：它**写不进「已定」** ——
+     那句限制在 thoughts.js 的 applyWrite 里，不在 token 层，
+     因为 token 只回答「你是谁」，不回答「你能写成什么样」。 */
+const TH_WRITETOKEN_COLL = 'th_writetoken';
+const TH_WRITETOKEN_DOC = 'ai';
 const TL_SYNC_MAX_DAYS = 60;            // 单次最多传 60 天（一天几 KB，60 天正好压住 100KB 请求体上限）
 const TL_SYNC_MAX_SEGS = 3000;          // 单天段数上限 —— 正常一天几十段，3000 是防炸而不是限制
 /* 末条 b 允许比服务端算出的 cut 大多少分钟。
@@ -1965,7 +2249,7 @@ const AI_DATASETS = [
     /* ★ 这条**默认返回 Markdown**，加 &format=json 才是 JSON —— 与目录里别的数据集相反。
        别以为它坏了：它唯一的读者是 AI，md 比 JSON 省 40~60% token。 */
     card: '微信转存的对话片段，回答「那天我说了什么话」',
-    what: '用户的微信聊天与随手笔记。数据是用户自己从微信里「合并转发」给采集机器人的，' +
+    what: '用户的微信聊天与随手笔记。数据是他自己从微信里「合并转发」给 clawbot 的，' +
       '所以**只包含他主动存下来的片段，不是全量聊天史** —— 没有的日期不代表那天没聊，只代表没存。' +
       '群聊的会话名直接写成「群聊 · 甲、乙、丙」（按码位排序的说话人名），' +
       '会话名里出现人名就说明这几个人的话都在这一条里，不用去猜是哪个群、群名是什么。' +
@@ -1982,8 +2266,8 @@ const AI_DATASETS = [
       '/ai/chat?from=2026-11-01&to=2026-11-11',
       '/ai/chat?talkers=1',
       '/ai/chat?mode=timeline&from=2026-11-11&to=2026-11-11',
-      '/ai/chat?talker=<会话名>&format=json',
-      '/ai/chat?q=<关键词>&from=2026-10-01&to=2026-11-11'
+      '/ai/chat?talker=Citera&format=json',
+      '/ai/chat?q=糯米&from=2026-10-01&to=2026-11-11'
     ],
     note: '三种读法，按需要选，别用错层级：' +
       '① **目录**（不给 talker）= 按天列出每个会话的条数、起止时间、尾句 —— 回答「今天/这周我和谁聊了」；' +
@@ -1992,7 +2276,7 @@ const AI_DATASETS = [
       '③ **单会话正文**（&talker=）= 那个会话的逐条原话，适合回头细看某一段。' +
       '带 talkers=1 只列所有会话（谁跟我聊过、最后一句是哪天）。带 q=关键词 是跨会话搜索，' +
       '用正则扫全部正文 —— 十万条以后会变慢，先缩小 from/to。' +
-      '★ 会话名一律用目录里**「」包起来的那段原文**（例如 <会话名>），**不要带上〔私聊〕/〔笔记〕这类标签** —— ' +
+      '★ 会话名一律用目录里**「」包起来的那段原文**（例如 Citera），**不要带上〔私聊〕/〔笔记〕这类标签** —— ' +
       '标签是给人看的，库里没有它。万一抄错也不会静默失败：带标签会被服务端自动剥掉，' +
       '真查不到会返回 404 并把现有会话名列出来，照那个抄即可。' +
       '⚠️ 单会话正文不给 from/to 时返回该会话**全部历史**（不是默认 7 天），条目多时用 limit/offset 翻页。'
@@ -2003,7 +2287,7 @@ const AI_DATASETS = [
     card: '追星用的公众人物档案（简介、写真张数）',
     what: '用户收藏的公众人物档案（追星用）：姓名、简介、写真张数。带 id 参数读单条完整档案。',
     params: ['id', 'format'],
-    size: { records: '<条数>', bytes: '<字节>', measuredAt: '<日期>', hint: '整份目录通常不大，可以直接拉。简介被截断时该字段会多出一个 <字段名>Truncated:true。' },
+    size: { records: 73, bytes: 32718, measuredAt: '2026-10-17', hint: '整份目录约 33 KB，可以直接拉。简介被截断时该字段会多出一个 <字段名>Truncated:true。' },
     examples: ['/ai/people', '/ai/people?id=<id>&format=md']
   },
   {
@@ -2014,7 +2298,7 @@ const AI_DATASETS = [
       ' food 美食 / wishlist 想去 / journey 旅途 / drink 饮品。（type 是历史别名，等价可用；' +
       '传了不存在的值会返回 400，不会静默给空列表。）',
     params: ['category', 'type', 'format'],
-    size: { records: '<条数>', bytes: '<字节>', measuredAt: '<日期>', hint: '整份可能较大；只关心某一类就带 category=。' },
+    size: { records: 463, bytes: 150679, measuredAt: '2026-10-17', hint: '整份约 15 万字节（≈5 万 token）；只关心某一类就带 category=。' },
     examples: ['/ai/footprint', '/ai/footprint?category=food&format=md', '/ai/footprint?category=sight']
   },
   {
@@ -2030,7 +2314,7 @@ const AI_DATASETS = [
     params: ['part', 'project', 'onlyFlawed', 'from', 'to', 'limit', 'offset', 'format'],
     limits: { limit: { def: 100, max: 500 } },
     size: {
-      records: '<条数>', bytes: '<字节>', measuredAt: '<日期>',
+      records: 2605, bytes: 1431, measuredAt: '2026-10-17',
       hint: '不带参数只有 1.4 KB（概览，随便拉）。part=items 共 2605 题，默认一页 100 条 = 52 KB；' +
         '**别把 limit 拉到上限 500**（= 255 KB ≈ 8.5 万 token）。part=reviews 现有 110 条 = 29 KB。'
     },
@@ -2041,6 +2325,62 @@ const AI_DATASETS = [
       '/ai/learn?part=reviews&from=2026-10-01&to=2026-10-16&format=md',
       '/ai/learn?part=goals'
     ]
+  },
+  {
+    key: 'thoughts', title: '思想集', mode: 'list', viaAi: true,
+    endpoint: '/ai/thoughts',
+    card: '用户的思想笔记（283 条 / 8 个领域，四层类型：材料·观点·方法·边界）。' +
+      '**这个接口不判断语义 —— 相关性要靠你读全文自己判**',
+    what: '用户从 Obsidian 导入的思想笔记，与网页版 https://example.com/thoughts/ 同一份数据（云开发数据库实时）。' +
+      '每条有标题、摘要、正文、状态（已定 / 存疑 / 待审 / 已弃）、**类型**（材料 / 观点 / 方法 / 边界）、' +
+      '**领域**（底层 / 工作 / 钱与消费 / 家庭 / 人际 / 身体与健康 / 学习与成长 / 自我）与时间。' +
+      '★ 2026-12-06 改过结构：原来 6 类收成 4 层，原来 18 个「主题节点」降级成 8 个领域属性（不再有归属线）。' +
+      '⚠️ 关系共 21 条（支撑 7 / 相关 6 / 前提 3 / 衍生 4 / 反驳 1）—— 它是分组整齐的笔记，还不是论证链。' +
+      '「某条想法有没有依据」对大多数条目仍会答「暂时没有」，**不要据此判断用户的想法没根据**，那是数据还没长出来。' +
+      '★ 反过来这也意味着：你读完如果发现「A 支撑 B」「C 反驳 D」，这个判断是有价值的新信息，' +
+      '可以用 write_thought 写回去（写进去是待审，他点头才生效）。' +
+      '⚠️ **标题会骗人**：库里有一条标题写「我基本上不怀疑自己」，正文第一句是「我不是一个努力的人」。' +
+      '光看标题下结论会错得很自信 —— 判断内容必须取全文。',
+    params: ['id', 'ids', 'topic', 'q', 'relate', 'status', 'only', 'limit', 'format'],
+    limits: { limit: { def: 30, max: 120 } },
+    size: {
+      records: 283, bytes: 143000, measuredAt: '2026-12-06（条数实时；字节为 12-04 估值）',
+      hint: '不带参数 = **地图**（8 个领域 × 各 3 条代表），约 3 KB，可以随便拉。' +
+        '展开一个领域 0.4~8.6 KB（最大的「底层」93 条）。' +
+        '按 id 取全文约 0.5 KB/条，一次最多 8 条。' +
+        '**没有「一次拉全部」的用法**：283 条全文 143 KB，会烧掉半个上下文。'
+    },
+    examples: [
+      '/ai/thoughts',
+      '/ai/thoughts?topic=工作',
+      '/ai/thoughts?ids=t_8lcw0401h9x,t_53e60ace7d',
+      '/ai/thoughts?q=考证',
+      '/ai/thoughts?relate=<一段新想法>',
+      '/ai/thoughts?status=doubting'
+    ],
+    note: '★★ **这个接口刻意不做语义判断 —— 相关性要靠你读全文自己判。**\n' +
+      '★★ **库里 283 条里有 1 条只有标题、没有正文** —— 那是用户留给自己的待写问题，' +
+      '不是已成型的想法。做支撑/反驳/查重分析时用 `?only=claims` 把它们排除（默认就会排除），' +
+      '想知道他在纠结什么用 `?only=questions`。把一个问句当信念去引用，是错的。\n' +
+      '★ 类型只有四层，判据是「这句话的作者是谁」：' +
+      '作者不是他 → material（材料）；是他且在判断 → view（观点）；是他且能照着做 → method（方法）；' +
+      '是他且是「不许 / 只在…才」→ boundary（边界）。' +
+      '写新条目时类型选错比不写更麻烦 —— 他会拿「观点」当自己的信念，「材料」只是别人说的话。\n' +
+      '它以前有个「查重打分」版：给一段话返回字面最像的 10 条带 0~1 分，末尾还写「一条都对不上说明是新的」。' +
+      '实测失败：白守拿「记录生活是为了让自己感受到时间」去查，0.10 分排第一的是「贷款存钱（很难感受到压力）」，' +
+      '得分全部来自「感受 / 受到」三个字的巧合；而真正相关的「生命的长度与厚度」只有 0.02，连候选都没进。' +
+      '**问题不在阈值，在于二字词统计根本没有语义能力**，而且那句结论让它把「字面没撞上」误当成「库里没有」。\n' +
+      '★ 现在的分工：接口只负责把材料备齐（地图 / 领域展开 / 批量全文），**判断归你**。' +
+      '标准流程：读地图 → 认领域 → `?topic=` 看摘要 → `?ids=` 取 3~8 条全文 → 自己判断是重复、支撑、反驳还是无关。\n' +
+      '★ 三个会让你判断出错的陷阱：\n' +
+      '  · 别把 relate 的返回当成「查过了」。它只做字面重合，意思相同但用词不同的必然漏；' +
+      '    它现在也**不再输出分数**，只告诉你撞上了哪几个词 —— 看到只撞「感受 / 受到」这种常用词，基本就是巧合。\n' +
+      '  · 别只看标题。库里有一条标题写「我基本上不怀疑自己」，正文第一句是「我不是一个努力的人」。\n' +
+      '  · 别把「存疑」当「已定」用，别引用「已弃」和「已软删除」的条目当依据。\n' +
+      '★ 反过来说：你读完发现「A 支撑 B」「C 反驳 D」，这个判断是有价值的新信息 —— ' +
+      '库里真正的依据关系只有十几条，可以用 write_thought 写回去（写进去是待审，他点头才生效）。' +
+      '默认返回 Markdown（唯一读者是 AI，md 比 JSON 省 40~60% token），要精确解析加 &format=json。' +
+      '`?relate=` 现在只给「撞上了哪几个词」+ 全部 8 个领域，**它是线索不是答案**，没列出来不代表不存在。'
   },
   {
     key: 'todo', title: '事项台（待办 / 日程）', mode: 'list', viaAi: true,
@@ -2055,7 +2395,7 @@ const AI_DATASETS = [
     params: ['part', 'id', 'from', 'to', 'list', 'status', 'tag', 'limit', 'offset', 'format'],
     limits: { limit: { def: 60, max: 200 } },
     size: {
-      measuredAt: '<日期>',
+      measuredAt: '2026-10-28',
       hint: '概览只有几 KB，随便拉。part=items 默认 60 条；备注正文只在 ?id= 时下发（可能几万字）。'
     },
     examples: [
@@ -2113,7 +2453,7 @@ const AI_DATASETS = [
       '资源下载清单在公开接口 /res/list（31 条，15 KB）。',
     params: ['type', 'limit', 'offset', 'q', 'id', 'fields', 'format'],
     limits: { limit: { def: 100, max: 500 } },
-    size: { records: '<条数>', bytes: '<字节>', measuredAt: '<日期>', hint: '单个类型数据量大，会撑爆上下文。**绝不要**直接拉 /media/list?type=movie —— 用本端点。' },
+    size: { records: 1868, bytes: 1663323, measuredAt: '2026-10-17', hint: 'movie 单类型 1868 条 = 1.66 MB ≈ 46 万 token，会撑爆上下文。**绝不要**直接拉 /media/list?type=movie —— 用本端点。' },
     examples: [
       '/ai/collections',
       '/ai/collections?type=movie&limit=100',
@@ -2127,7 +2467,7 @@ const AI_DATASETS = [
     card: '照片墙（公开），只有张数与时间',
     what: '用户的照片墙（公开）。对文字类 AI 用处不大，主要是「有多少张、什么时候的」。',
     params: [],
-    size: { records: '<条数>', bytes: '<字节>', measuredAt: '<日期>', hint: '约 18 KB，可以直接拉。' },
+    size: { records: 41, bytes: 18337, measuredAt: '2026-10-17', hint: '约 18 KB，可以直接拉。' },
     examples: ['/photos/list'],
     note: '博客前端接口，返回 JSON（不认 &format=md），不需要 token。'
   },
@@ -2137,9 +2477,31 @@ const AI_DATASETS = [
     card: '博客文章阅读量排行（无正文）',
     what: '用户博客文章的阅读量排行。**这里只有标题和阅读数，没有正文** —— 想读文章正文请看 howToUse 里「博客正文」那一条。',
     params: ['limit'],
-    size: { records: '<条数>', bytes: '<字节>', measuredAt: '<日期>', hint: '约 1.8 KB，可以直接拉。' },
+    size: { records: 20, bytes: 1824, measuredAt: '2026-10-17', hint: '约 1.8 KB，可以直接拉。' },
     examples: ['/stat/top?limit=20'],
     note: '博客前端接口，返回 JSON（不认 &format=md），不需要 token。'
+  },
+  {
+    key: 'reading', title: '阅读记录', mode: 'range', viaAi: true,
+    endpoint: '/ai/reading',
+    card: '「页边」App 的阅读数据：读了多久、哪个设备读得多、几点读、哪些书画了线聊过天',
+    what: '用户在「页边」阅读 App 里的阅读记录摘要：每天/时段的阅读时长与页数、各设备（手机 / 文石电纸书）分布、' +
+      '书籍进度、笔记/高亮/书签数量、和 AI 讨论过的书。数据由各设备云同步后汇总写入，' +
+      '最近一次同步时间看 generatedAt；还没同步的新进度可能不在这里。',
+    params: ['part', 'from', 'to', 'device', 'filter', 'q', 'limit', 'period', 'format'],
+    limits: { dailyDays: 400, booksLimit: 100 },
+    size: { hint: '摘要很小（几 KB～几十 KB）。先不带参数看总览，再用 part 钻取。' },
+    examples: [
+      '/ai/reading',
+      '/ai/reading?part=compare&format=md',
+      '/ai/reading?part=devices&format=md',
+      '/ai/reading?part=hours&format=md',
+      '/ai/reading?part=books&filter=notes&format=md',
+      '/ai/reading?part=daily&from=2026-12-01&to=2026-12-25&format=md'
+    ],
+    note: 'part=overview（默认）/compare/devices/hours/books/daily。小时分布是全量；' +
+      'daily 支持 from/to（最多 400 天）和 device（设备名或 id）；books 支持 filter=notes|discussion|all 与 q 关键词。' +
+      '写日记/做总结时加 &format=md 更省 token。'
   }
 ];
 
@@ -2319,6 +2681,53 @@ async function todoWriteAuth(event, headers) {
   const want = doc && typeof doc.token === 'string' ? doc.token.trim() : '';
   if (!want || want.length < AI_TOKEN_MIN_LEN) return '';
   return safeEqual(got, want) ? got : '';
+}
+
+/* 学习库写通道的鉴权（2026-11-27 加）。
+   ★ 结构与 todoWriteAuth 完全相同，但读**另一张表**（learn_writetoken/ai）。
+   ★ 取 token 的方式仍复用 tlWriteTokenFrom —— 那一段只回答「从哪些地方找 token」
+     （query / Authorization / body.token），与业务无关，共用不会串险。
+   ⚠️ 表不存在（还没配 token）时一律返回 ''，也就是**默认拒绝**。
+      这个默认方向是对的：新功能上线时忘了配 token，表现应该是「写不进去」，
+      而不是「任何人都能往学习库里灌数据」。 */
+async function learnWriteAuth(event, headers) {
+  const got = tlWriteTokenFrom(event, headers);
+  if (!got) return '';
+  let doc = null;
+  try { doc = await readDoc(LEARN_WRITETOKEN_COLL, LEARN_WRITETOKEN_DOC); } catch (e) { doc = null; }
+  const want = doc && typeof doc.token === 'string' ? doc.token.trim() : '';
+  if (!want || want.length < AI_TOKEN_MIN_LEN) return '';
+  return safeEqual(got, want) ? got : '';
+}
+
+/* 思想集写通道的鉴权（2026-12-04 加）：结构与上面两个相同，读 th_writetoken/ai。
+   ★ 表不存在时返回 ''，也就是**默认拒绝**。新功能忘了配 token 的表现应该是
+     「写不进去」，而不是「谁都能往思想集里灌句子」。
+
+   ★ 2026-12-04 补：也接受 **todo_writetoken/ai**（事项台那把高权限钥匙）。
+     原因：mcp.js 里 write_thought 的权限判定本来就写着
+     「perm='th' 或 perm='write'」，且注释明说「todo 写钥匙 = 高权限，也能写思想集」——
+     **但这里的实现只认 th_writetoken，注释与代码不一致**，结果是：
+     白守日记那边能 write_todo（拿的是 todo 写钥匙），却 write_thought 401。
+     一个 MCP 客户端只有一个 authToken 字段，两把钥匙没法同时配 ——
+     所以只能让高权限钥匙真的高权限。
+     ★ 安全闸门不受影响：思想集写入的规矩（只能写 pending、改已定会降回待审、
+       改动留痕、不能删）全在 thoughts.js 里，与用哪把钥匙无关。 */
+async function thoughtsWriteAuth(event, headers) {
+  const got = tlWriteTokenFrom(event, headers);
+  if (!got) return '';
+  const sources = [
+    [TH_WRITETOKEN_COLL, TH_WRITETOKEN_DOC],
+    [TODO_WRITETOKEN_COLL, TODO_WRITETOKEN_DOC]
+  ];
+  for (let i = 0; i < sources.length; i++) {
+    let doc = null;
+    try { doc = await readDoc(sources[i][0], sources[i][1]); } catch (e) { doc = null; }
+    const want = doc && typeof doc.token === 'string' ? doc.token.trim() : '';
+    if (!want || want.length < AI_TOKEN_MIN_LEN) continue;
+    if (safeEqual(got, want)) return got;
+  }
+  return '';
 }
 
 /* ---------------------------------------------------------
@@ -3504,6 +3913,31 @@ async function routeAiTodoWrite(event, headers) {
   return todoLib().aiTodoWrite(bodyOrEmpty(event));
 }
 
+/* 思想集的 AI 写通道（2026-12-04 加）。
+   与事项台写通道同构，差别只有两处：
+     1) 凭证是 th_writetoken/ai；
+     2) **写不进「已定」** —— 这条限制在 thoughtsLib().applyWrite 内部，
+        刻意不放在这里：路由只该回答「你是谁、写开关开没开」，
+        「你能写成什么样」是业务规则，跟着模块走才不会漏。
+   aiWriteDisabled 里列 thoughts 即可整体关掉写入（读不受影响）。 */
+async function routeAiThoughtsWrite(event, headers) {
+  if (!(await thoughtsWriteAuth(event, headers))) {
+    return fail(401, '未授权。写接口用的是**独立的写 token**（th_writetoken/ai），' +
+      '不是只读 token —— 只读 token 打到这里一律 401。');
+  }
+  const meta = await readAiMeta();
+  if (!aiEnabledOf(meta, 'thoughts')) return ai403();
+  if (!aiWritableOf(meta, 'thoughts')) {
+    return fail(403, '思想集的 AI 写入已被关闭（tl_meta/aiWriteDisabled 里列着 thoughts）。' +
+      '读取不受影响。');
+  }
+  let body = {};
+  try { body = parseBody(event) || {}; } catch (e) { return fail(400, '请求体不是合法 JSON'); }
+  const r = await thoughtsLib().applyWrite(body, body.writer);
+  if (!r.ok) return fail(r.code || 400, r.msg);
+  return ok(r);
+}
+
 /* =========================================================
  * AI 接口 · 分页与统计小工具（2026-10-17 加）
  * ========================================================= */
@@ -3543,7 +3977,7 @@ function yearRange(items) {
  * AI 接口 · 收藏清单镜像端点（/api/ai/collections，2026-10-17 加）
  * ---------------------------------------------------------
  * 为什么要有它：AI 通道原来直接指向博客前端的 `/media/list?type=movie` ——
- *   那条接口是给影视页「一次渲染 N 条」设计的，实测数据量较大，
+ *   那条接口是给影视页「一次渲染 1868 条」设计的，实测 1 663 323 B（≈46 万 token），
  *   拉一次就把 AI 的上下文撑爆；而且它根本不认 &format=md。
  * ★ 公开接口 `/media/list` **一个字节都不动**（影视页在依赖它的响应形状）——
  *   这里是另开一条只读镜像：字段裁剪 + 分页 + 关键词搜索，只服务 AI。
@@ -3782,15 +4216,15 @@ async function routeAiIndex(event, headers) {
      sitemap.xml 521 条 URL（全部页面）；search.xml 2 207 242 B / 181 篇全文（太大，别整份拉）。
      所以这里只给「去哪读、怎么读」，不新增同步链路、不碰博客构建。 */
   const blog = {
-    site: 'YOUR_SITE_URL',
-    feed: 'YOUR_FEED_URL',
+    site: 'https://example.com/',
+    feed: 'https://example.com/atom.xml',
     feedNote: 'Atom 订阅源，含**最近 20 篇的全文 HTML**（约 640 KB）。想读最近写的东西就用它，一次拿到 20 篇。',
-    sitemap: 'YOUR_SITEMAP_URL',
+    sitemap: 'https://example.com/sitemap.xml',
     sitemapNote: '全部页面 URL 清单（500+ 条，含每篇文章地址）。要读更早的文章，先从它取 URL，再逐篇抓那一个页面。',
-    fullSearch: 'YOUR_SEARCH_URL',
+    fullSearch: 'https://example.com/search.xml',
     fullSearchNote: '全站搜索索引，**含全部文章的正文**，但体积 2.2 MB —— 不要整份拉进上下文。',
     articles: 181,
-    measuredAt: '<日期>',
+    measuredAt: '2026-10-17',
     note: '博客是公开站点，任何能联网的 AI 都能直接读，本接口不为它单独做通道。' +
       '读法：要最近的文章用 atom.xml；要找更早的某篇，先用 sitemap.xml 取 URL 再抓那一页。'
   };
@@ -3918,6 +4352,15 @@ async function aiCardResp(q, token, apiRoot, meta, today) {
         url: aiAbs(apiRoot, d.endpoint, useToken)
       };
       if (d.params && d.params.length) o.params = d.params.slice();
+      /* ★ 2026-12-04：瘦目录也带 note 的**第一行**。
+         为什么不带全文：note 平均几百字，11 个数据集全带会让「几 KB 的速查卡」变十几 KB。
+         为什么第一行值得带：写 note 时约定第一行就是最要紧的那句纪律。
+         背景 —— MCP 的 read_catalog 走的就是这个瘦目录，而瘦目录原来**完全不带 note**，
+         于是各数据集的使用纪律在 catalog 这一步彻底看不见：
+         AI 读完 catalog 就动手，用的还是老习惯（实测：思想集那边一直在用 relate 的分数当结论）。
+         只加第一行，代价是每个数据集一行字，收益是纪律一定读得到。 */
+      const firstNote = String(d.note || '').split('\n')[0].trim();
+      if (firstNote) o.note = firstNote;
       return o;
     });
   const lag = fresh.lagDays == null ? null : fresh.lagDays;
@@ -4085,15 +4528,27 @@ const ROUTE_TABLE = [
      靠第三个参数（数据集 key）区分，所以这里用包一层的写法。 */
   ['/media/list',       'GET',  function (e, h) { return routeList(e, h, null); }],
   ['/media/ops',        'POST', function (e, h) { return routeOps(e, h, null); }],
+  ['/media/aiprefill',  'POST', function (e, h) { return mediaAiLib().run(e, h); }],
   ['/map/list',         'GET',  function (e, h) { return routeList(e, h, MAP_KEY); }],
   ['/map/ops',          'POST', function (e, h) { return routeOps(e, h, MAP_KEY); }],
+  /* 2026-12-29 加：轨迹图层（见 routeMapTracksGet / routeMapTracksPut）。同一路径 GET 读整包密文、
+     POST 分片上传，所以方法写 null 由处理函数自己判；两条都只认登录态（匿名 401）。 */
+  ['/map/tracks',       null,   function (e, h) {
+    const m = String((e && e.httpMethod) || 'GET').toUpperCase();
+    if (m === 'GET') return routeMapTracksGet(e, h);
+    if (m === 'POST') return routeMapTracksPut(e, h);
+    return fail(405, '请使用 GET 或 POST');
+  }],
   ['/stat/top',         'GET',  function (e, h) { return routeStatTop(e); }],
+  ['/menu/hit',         'POST', function (e, h) { return routeMenuHit(e, h); }],
+  ['/menu/top',         'GET',  function (e, h) { return routeMenuTop(e); }],
   ['/res/list',         'GET',  function (e, h) { return routeList(e, h, RES_KEY); }],
   ['/res/ops',          'POST', function (e, h) { return routeOps(e, h, RES_KEY); }],
   ['/res/sign',         'POST', function (e, h) { return routeResSign(e, h); }],
   ['/res/uploadurl',    'POST', function (e, h) { return routeResUploadUrl(e, h); }],
   ['/res/filemeta',     'POST', function (e, h) { return routeResFileMeta(e, h); }],
   ['/res/probe',        'POST', function (e, h) { return routeResProbe(e, h); }],
+  ['/res/aiprefill',    'POST', function (e, h) { return resAiLib().run(e, h); }],
   ['/people/list',      'GET',  function (e, h) { return routePeopleList(e, h); }],
   ['/people/ops',       'POST', function (e, h) { return routeOps(e, h, PEOPLE_KEY); }],
   ['/people/sign',      'POST', function (e, h) { return routePeopleSign(e, h); }],
@@ -4133,6 +4588,59 @@ const ROUTE_TABLE = [
      原来 AI 通道直接指向博客前端接口，会把 1.66 MB 灌进 AI 的上下文。
      公开接口一个字不动，这里另开只读镜像（分页 + 字段裁剪 + 关键词搜索）。 */
   ['/ai/collections',   'GET',  function (e, h) { return routeAiCollections(e, h); }],
+  /* 2026-12-25 加：阅读记录只读摘要（页边 App 云同步写入的 reading-summary.json）。
+     方法与其它 /ai/* 一样写死 GET —— AI 只能读，不能写。 */
+  ['/ai/reading',       'GET',  function (e, h) { return readingLib().run(e, h); }],
+
+  /* 2026-12-04 加：思想集（只读）。数据是 Obsidian 01-指令区 导入的 310 条，
+     与网页版 /thoughts/ 同一份。方法这里同样写死 'GET' —— 写入要等第二阶段，
+     届时用**独立路径 + 独立写 token**，与 /ai/todo/write 同一个理由：
+     看日志时读写一眼分得开，吊销也互不影响。 */
+  ['/ai/thoughts',      'GET',  function (e, h) { return thoughtsLib().run(e, h); }],
+  /* 2026-12-04 加：思想集写通道。凭证 th_writetoken/ai —— 与只读 token 不同表。
+     ★ 方法写死 'POST'：GET 打过来被 dispatch 挡成 405，不会误触发一次空写。
+     ★ 写进去的一律是「待审」，设不了「已定」 —— 闸门在 thoughts.js 的 applyWrite，
+       不在这一行；这里只回答「你是谁」。 */
+  ['/ai/thoughts/write', 'POST', function (e, h) { return routeAiThoughtsWrite(e, h); }],
+
+  /* 2026-12-04 加：思想集网页端的**全量读**。
+     ★ 为什么单独一条、不复用 /ai/thoughts：那边是读 token（URL 里带 token，
+       等于把读权限放进浏览器历史），这边要的是登录态。
+       同一个数据形状，两种凭证 —— 因为它们的使用者不同：AI 和浏览器。
+     ★ 只读：网页端的写（改状态、拖位置、连线）这一轮仍留本地，
+       等数据基线校准完再开写通道，否则两边同时写会互相覆盖。 */
+  /* 2026-12-04 加：思想集网页端的**写**通道。
+     ★ 为什么现在才开：当初故意只读，注释写着「等数据基线校准完再开写通道，
+       否则两边同时写会互相覆盖」。现在用户拍板要开 ——
+       因为「在网页上审核修改」如果不同步回云端，审核就没有意义：
+       别的 AI 读到的还是旧的。
+     ★ 冲突策略（用户 2026-12-04 拍板）：后写胜出，只看 updated_at。
+       推送的比云端旧 → 跳过并回报「没推上去」，不静默丢弃。
+     ★ 这两条走**博客主密码登录态**，不是 AI 的写 token —— 网页和 AI 是两种使用者，
+       凭证分开，跟 /thoughts/tree 与 /ai/thoughts 分开的理由一样。 */
+  ['/thoughts/push',    'POST', function (e, h) {
+    return authOf(h).then(function (a) {
+      if (!a) return fail(401, '需要登录（博客主密码）才能写回思想集');
+      let body = {};
+      try { body = parseBody(e) || {}; } catch (err) { return fail(400, '请求体不是合法 JSON'); }
+      return thoughtsLib().push(body, 'web');
+    });
+  }],
+  ['/thoughts/amends',  'POST', function (e, h) {
+    return authOf(h).then(function (a) {
+      if (!a) return fail(401, '需要登录（博客主密码）才能裁决更正申请');
+      let body = {};
+      try { body = parseBody(e) || {}; } catch (err) { return fail(400, '请求体不是合法 JSON'); }
+      return thoughtsLib().amends(body, 'web');
+    });
+  }],
+
+  ['/thoughts/tree',    'GET',  function (e, h) {
+    return authOf(h).then(function (a) {
+      if (!a) return fail(401, '需要登录（博客主密码）才能读思想集');
+      return thoughtsLib().tree();
+    });
+  }],
 
   /* ---- App 上传（2026-10-17 加，M4-B）----
      ★ 与 /ai/* 正相反：这是**唯一**的写通道，且只能写 tl_days / tl_meta 两个集合。
@@ -4157,7 +4665,7 @@ const ROUTE_TABLE = [
   ['/ai/voicelog',      'GET',  function (e, h) { return vlLib().read(e, h); }],
 
   /* ---- 聊天记录（2026-11-11 从独立云函数 chatapi 并入）----
-     数据来源：采集云函数经微信 iLink 官方通道收下的转发聊天 / 随手笔记，
+     数据来源：clawbot 云函数经微信 iLink 官方通道收下的转发聊天 / 随手笔记，
        存在 chat_messages、chat_talkers 两个集合里。
      两层读法：不带 talker = 目录（谁、哪天、几条、尾句）；带 talker = 正文。
        这是刻意的 —— 日记 AI 先要「今天和谁聊了」，才决定读哪一段，不该整份拉。
@@ -4190,6 +4698,28 @@ const ROUTE_TABLE = [
   ['/learn/export',     'GET',  function (e, h) { return learnLib().exportAll(e, h); }],
   ['/learn/health',     'GET',  function (e, h) { return learnLib().healthGet(e, h); }],
   ['/learn/mistakes',   'GET',  function (e, h) { return learnLib().mistakesGet(e, h); }],
+
+  /* ---- 云中转（2026-12-01 加）----
+     ★ 定位：跨设备的文字暂存 + 文件 P2P 中继。文件本体**不经过本函数**，
+       只转发 WebRTC 信令（一次握手 2 条记录），所以再大的文件也不吃云函数资源。
+     ★ 鉴权同上：复用 authOf（博客登录态），**不另建密码**。
+       主站改密码 → 全部旧 token 失效 → 云中转跟着失效，不养第二套密码。
+     ★ 同款惰性 require：relay.js 加载期出错只让 /relay/* 返回 500。
+     ★ /relay/poll 是唯一的轮询入口，一个请求返回文字增量 + 待接收 offer + answer，
+       把「三件事分三次问」压成一次 —— 轮询是这套系统唯一的持续成本，必须省着花。 */
+  ['/relay/poll',        'GET',  function (e, h) { return relayLib().poll(e, h); }],
+  ['/relay/text/send',   'POST', function (e, h) { return relayLib().textSend(e, h); }],
+  ['/relay/text/list',   'GET',  function (e, h) { return relayLib().textList(e, h); }],
+  ['/relay/text/del',    'POST', function (e, h) { return relayLib().textDel(e, h); }],
+  ['/relay/offer',       'POST', function (e, h) { return relayLib().offerCreate(e, h); }],
+  ['/relay/answer',      'POST', function (e, h) { return relayLib().offerAnswer(e, h); }],
+  ['/relay/offer/close', 'POST', function (e, h) { return relayLib().offerClose(e, h); }],
+  /* 云端应急中转（2026-12-01，v58）：P2P 打不通时的退路。
+     文件浏览器直传对象存储，云函数只发凭证、只签下载链接 —— 不碰字节。 */
+  ['/relay/cloud/prepare', 'POST', function (e, h) { return relayLib().cloudPrepare(e, h); }],
+  ['/relay/claim',       'POST', function (e, h) { return relayLib().cloudClaim(e, h); }],
+  ['/relay/log',         'POST', function (e, h) { return relayLib().logWrite(e, h); }],
+  ['/relay/history',     'GET',  function (e, h) { return relayLib().logList(e, h); }],
 
   /* ------------------------------------------------------------------
      · 事项台（todo）2026-10-28 新增
@@ -4254,8 +4784,17 @@ const ROUTE_TABLE = [
      ★ 同款惰性 require：atlas.js 加载期出错只让这 3 条 500，
        其余既有路由一律不受影响。 */
   ['/atlas/list',       'GET',  function (e, h) { return atlasLib().list(e, h); }],
+  ['/atlas/bootstrap',  'GET',  function (e, h) { return atlasLib().bootstrap(e, h); }],
   ['/atlas/ops',        'POST', function (e, h) { return atlasLib().ops(e, h); }],
-  ['/atlas/health',     'GET',  function (e, h) { return atlasLib().health(e, h); }]
+  ['/atlas/health',     'GET',  function (e, h) { return atlasLib().health(e, h); }],
+
+  /* 阅读 App 云同步（2026-12-24 加）：只做「路径 → JSON 文本」分片存取。
+     鉴权复用 authOf（博客登录态）。完整说明见 rsync.js 文件头。 */
+  ['/rsync/ping',       'GET',  function (e, h) { return rsyncLib().ping(e, h); }],
+  ['/rsync/get',        'POST', function (e, h) { return rsyncLib().get(e, h); }],
+  ['/rsync/put',        'POST', function (e, h) { return rsyncLib().put(e, h); }],
+  ['/rsync/del',        'POST', function (e, h) { return rsyncLib().del(e, h); }],
+  ['/rsync/list',       'POST', function (e, h) { return rsyncLib().list(e, h); }]
 ];
 
 /* 学习库模块：**惰性加载 + 只加载一次**
@@ -4300,6 +4839,50 @@ function atlasLib() {
   return _atlasInst;
 }
 
+/* 云中转（2026-12-01 加）：与上面几个同款（惰性 + 缓存 + 注入 ctx）。
+   ★ 独立实例缓存 + 三个独立集合（relay_text / relay_offer / relay_filelog），
+     加载期出错只让 /relay/* 返回 500，其余 40+ 条路由完全不受影响。
+   ★ 它**不需要**新的鉴权工具：直接用注入的 authOf 复用博客登录态。 */
+let _relayInst = null;
+function relayLib() {
+  if (!_relayInst) {
+    _relayInst = require('./relay.js')({
+      db: db, ok: ok, fail: fail, authOf: authOf, parseBody: parseBody,
+      /* 云存储通道：只给「应急中转」用（发直传凭证、签下载链接、过期删文件）。
+         P2P 路径完全不碰它 —— 传 10GB 也一样。 */
+      storage: { app: app, fileId: resFileId }
+    });
+  }
+  return _relayInst;
+}
+
+/* 阅读 App 云同步模块（2026-12-24 加）：与 relayLib 同款（惰性 + 缓存 + 注入 ctx）。
+   ★ 独立缓存 + 独立集合 rsync_blob，加载期出错只让 /rsync/* 返回 500。
+   ★ 鉴权复用注入的 authOf（博客主密码登录态），不新增任何密钥。 */
+let _rsyncInst = null;
+function rsyncLib() {
+  if (!_rsyncInst) {
+    _rsyncInst = require('./rsync.js')({
+      db: db, ok: ok, fail: fail, authOf: authOf, parseBody: parseBody
+    });
+  }
+  return _rsyncInst;
+}
+
+/* 阅读数据只读摘要接口（2026-12-25 加）：/ai/reading。
+   复用站点 AI 只读 token（与 /ai/* 一致），数据来自 App 同步写入的阅读摘要 blob。 */
+let _readingInst = null;
+function readingLib() {
+  if (!_readingInst) {
+    _readingInst = require('./reading.js')({
+      readJson: function (p) { return rsyncLib().readJson(p); },
+      aiAuthToken: aiAuthToken, ai401: ai401, aiEnabledOf: aiEnabledOf,
+      readAiMeta: readAiMeta, aiQ: aiQ, mdOrJson: mdOrJson, fail: fail
+    });
+  }
+  return _readingInst;
+}
+
 /* =========================================================
  * MCP 层的数据集转发器（2026-11-18 加，MCP 一期）
  * ---------------------------------------------------------
@@ -4323,6 +4906,7 @@ function atlasLib() {
 const AI_MCP_PATHS = [
   '/ai', '/ai/brief', '/ai/timelog', '/ai/people', '/ai/footprint',
   '/ai/learn', '/ai/todo', '/ai/collections', '/ai/voicelog', '/ai/chat',
+  '/ai/thoughts', '/ai/reading',
   '/photos/list', '/stat/top'
 ];
 async function aiMcpInvoke(path, query, headers) {
@@ -4342,7 +4926,7 @@ async function aiMcpInvoke(path, query, headers) {
   }
   /* ★ 2026-11-18 修（部署前发现）：读 token 与写 token 是**两个独立集合** ——
      aiAuthToken 只认 tl_readtoken/ai，todoWriteAuth 只认 todo_writetoken/ai，
-     两者互不认。而 MCP 的 callerPerm 是「写 token 优先」，于是只配了写 token
+     learnWriteAuth（2026-11-27 加）只认 learn_writetoken/ai，三者互不认。而 MCP 的 callerPerm 是「写 token 优先」，于是只配了写 token
      的客户端转发时带进来的是写 token → /ai/* 一律 401，读层对它等于全废。
      这里改用**服务端自己那份读 token** 转发：调用方已经过了 MCP 鉴权，
      目标又是白名单内的 GET 只读路由，不存在越权。
@@ -4419,6 +5003,16 @@ function mcpLib() {
       todoWriteAuth: todoWriteAuth,
       aiAuthToken: aiAuthToken,
       todoLib: todoLib,
+      /* ↓ 2026-11-27 加：学习库的写通道。
+         learnLib 传的是**函数引用**（与 todoLib 同款），首次用到才 require，
+         所以 learn.js 加载期出错不会拖累 MCP 的读工具。
+         learnWriteAuth 也是函数引用，token 按请求现算。 */
+      learnLib: learnLib,
+      learnWriteAuth: learnWriteAuth,
+      /* ↓ 2026-12-04 加：思想集的写通道。
+         thoughtsLib 是函数引用（首次用到才 require），thoughtsWriteAuth 按请求现算 token。 */
+      thoughtsLib: thoughtsLib,
+      thoughtsWriteAuth: thoughtsWriteAuth,
       clientIp: clientIp,
       invokeAi: aiMcpInvoke,
       aiDatasets: aiDatasetsBrief
@@ -4431,6 +5025,28 @@ function mcpLib() {
    ★ 这里注入的东西比 mcp 多，因为 vl.js 自己管两套 token（写 / 只读），
      不复用 aiAuthToken / tlWriteAuth —— 复用会让「语音记录的 token 能不能读时间记录」
      变成一个需要推理的问题，而分成独立实现后它显然不能。 */
+/* 思想集模块（2026-12-04 加）：与 learnLib / todoLib / vlLib 同款惰性加载。
+   ★ 2026-12-04 第五轮：数据源从函数包内的 data/thoughts.json 迁到云开发数据库
+     （集合 th_nodes / th_links），与网页版 https://example.com/thoughts/ 同一份。
+     静态 JSON 降级保留在 thoughts.js 内部，不在这里处理。
+   ★ 写通道 /ai/thoughts/write 用独立 token（集合 th_writetoken/ai），
+     与读 token 分表 —— 吊销读不影响写，反之亦然。 */
+let _thoughtsInst = null;
+function thoughtsLib() {
+  if (!_thoughtsInst) {
+    _thoughtsInst = require('./thoughts.js')({
+      db: db,
+      fail: fail,
+      aiQ: aiQ,
+      aiAuthToken: aiAuthToken,
+      mdOrJson: mdOrJson,
+      readAiMeta: readAiMeta,
+      aiEnabledOf: aiEnabledOf
+    });
+  }
+  return _thoughtsInst;
+}
+
 let _vlInst = null;
 function vlLib() {
   if (!_vlInst) {
@@ -4477,6 +5093,33 @@ function chatLib() {
     });
   }
   return _chatInst;
+}
+
+/* 媒体库 AI 预填（2026-11-19 加）：与上面同款惰性 + 缓存 + 注入 ctx。 */
+let _mediaAiInst = null;
+function mediaAiLib() {
+  if (!_mediaAiInst) {
+    _mediaAiInst = require('./mediaai.js')({
+      db: db, ok: ok, fail: fail, authOf: authOf,
+      parseBody: parseBody, clientIp: clientIp, readDoc: readDoc,
+      MEDIA_TYPES: MEDIA_TYPES
+    });
+  }
+  return _mediaAiInst;
+}
+
+/* 资源下载页 AI 补全（2026-11-21 加）：同款惰性 + 缓存 + 注入 ctx。
+   数据集 key 传 RES_KEY（'res'），与 /res/* 系列读的是同一条文档。 */
+let _resAiInst = null;
+function resAiLib() {
+  if (!_resAiInst) {
+    _resAiInst = require('./resai.js')({
+      db: db, ok: ok, fail: fail, authOf: authOf,
+      parseBody: parseBody, clientIp: clientIp, readDoc: readDoc,
+      RES_KEY: RES_KEY
+    });
+  }
+  return _resAiInst;
 }
 
 

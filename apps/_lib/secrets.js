@@ -20,7 +20,7 @@
  *  3. 本文件不懂任何业务，纯工具。任何模块都能引。
  *
  * 依赖：WebCrypto（https / localhost 才有；http 裸域与 file:// 不可用）
- * 用法：<script src="../js/lib/secrets.js?v=YYYYMMDDx"></script>
+ * 用法：<script src="../_lib/secrets.js?v=YYYYMMDDx"></script>
  *       window.MisakaSecrets.deriveKey(pwd, salt, iter).then(...)
  * =========================================================
  */

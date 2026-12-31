@@ -78,6 +78,39 @@ node _tools/_split-people.cjs
 }
 ```
 
+### 二次元角色（`kind: "acg"`，2026-12-31 加）
+
+本页现在是**两面**：三次元人物（缺省）与二次元角色。同一条目用 `kind` 区分，老数据零迁移（没有 `kind` 就是三次元）。
+
+```jsonc
+{
+  "id": "a2",              // 二次元条目统一 a<序号>，与三次元 p<序号> 不重叠
+  "kind": "acg",           // 缺省 = 三次元人物
+  "name": "爱蜜莉雅",
+  "tier": "S",             // 由 score 推导：5→S 4→A 3→B 1~2/无→watch（§前端 tierOfScore）
+  "score": 5,              // 主观评分 1~5；在编辑面板改评分会联动 tier
+  "series": "Re:从零开始的异世界生活",  // 作品
+  "stype": "轻小说",        // 动画 | 游戏 | 轻小说 | 漫画（Fate系列 / Another 归动画）
+  "cv": "高桥李依", "alias": "别名", "foreign": "外文名", "keyword": "温柔",
+  "photos": []             // 立绘沿用同一套 photos / 混淆上传 / 私密机制，无需新后端
+}
+```
+
+- **切面**：devbar 的「三次元 / 二次元」开关，状态落在 `html[data-side]` + `localStorage.peopleSide`；
+  **不写进 URL**（hash 留给详情深链）。切换时重置筛选、重建首屏轮播与随机滚动窗（`buildHero/buildRoll`）、重渲染列表。
+- **皮肤**：樱紫泡泡。只叠一套 CSS 变量 + 少数定向覆盖，全部挂在 `html[data-side="acg"]` 下（三次元面样式不变）。
+  文案在 `updateChrome()` 里切：追星档案↔角色档案、写真↔立绘、地区↔类型；层级 S/A/B/观察中 两面沿用。
+- **筛选 / 搜索**：二次元面筛选项是 `STYPES`（按 `stype`），搜索覆盖 name / alias / series / cv / tags / tagline；不使用 `region`。
+- **空态**：某一面 0 条时首屏出 `.hempty`、列表 hint 给对应文案，轮播/滚动窗不建（避免 N=0 的 NaN）。
+- **深链**：`#a2` 在三次元状态下打开也会先自动切到二次元面再开详情；`#p2` 同理反向。
+- **数据导入**：`_tools/_people-preview/_build-acg-import.cjs` 从 `dmrw.source.csv`（GBK 原表）清洗出
+  `acg-import.json` + `acg-import-report.md`（评分→层级、作品名归一、别名拆分；age/birth/school 等手动字段不展示）。
+  `age/birth` 等仍随条目入库但详情页不展示（手动收集、准确性不够）。
+- **写入云端**：`node _tools/seed-acg-people.js --dry-run|--apply`（`--apply` 前先 `node _tools/_mktoken.cjs`；
+  按 40 条/60 KB 分批 `pub` 追加，撞 409 自动重读 rev 重发，写后逐个核字段）。导入前完整备份在
+  `_tools/_backup-people-before-acg-20261231.json`（rev 232，73 条 + priv 1）。
+- 后端**零改动**：`/people/list` 原样透传全部字段，`/people/ops` 的 `pub` 是整条覆盖。
+
 ### 三维私密
 
 | 维度 | 存法 | 未解锁时 |
@@ -245,9 +278,22 @@ node _tools/reset-people-heat.cjs --apply    # 真写
 ### 改主密码
 
 ```bash
-node _tools/set-main-pass.js      # 全数据集 rekey（含 people 的 priv 密文块）+ 可选同步 Twikoo
+node _tools/set-main-pass.js --dry-run   # 先看清单（不写任何东西）
+node _tools/set-main-pass.js             # 正式改：全数据集 rekey + 可选同步 Twikoo
 ```
 ⚠️ 这个脚本**必须遍历所有数据集** —— 漏一个不报错、只静默跳过（踩过：地图 324 条私密数据被改废）。
+
+本页涉及两类要换钥匙的东西，脚本都必须覆盖：
+- `priv` 密文块（私密人物）
+- 公开条目里的 `noteCipher`（私密记录）—— 写回时走整条 `pub` 覆盖，必须剥掉 `hasPrivNote` / `privPhotoCount` / 签名 `url`，并保留 `photos[].path` / `thumbPath`
+
+> ⚠️ 2026-12-02 之前的版本漏了 people 整体（`DATA_SETS` 里没这一行），线上 1 个私密人物 + 2 条私密记录在改密码时会永久锁死。
+
+> ⚠️ **people 的密文块 `kdf.salt` 是空串**：`sealToStr()` / `MisakaSecrets.seal(key, x)` 都不传 `kdfMeta`，
+> 而 `seal()` 的默认写法是 `salt: (kdfMeta && kdfMeta.salt) || ''`。这些密文实际是用**全站固定 salt**
+> （`bWlzYWthLW1haW4tdjE=`，即 `misaka-main-v1`）+ 600000 轮派生的钥匙加密的。
+> 任何改密码/迁移脚本只要直接读 `blob.kdf.salt` 就会拿到空串、派生出另一把钥匙，
+> 表现是这 3 条**全部**"旧密码和新密码都解不开"—— 别删，改用固定 salt 就能解开（2026-12-02 踩过）。
 
 ### 改样式
 
@@ -268,7 +314,7 @@ skill `hexo-anzhiyu-custom-page` 的「给自定义页加详情深链」一节�
 
 ## 测试
 
-`_tools/_people-preview/` 下有 8 套回归（合计 **244 项**）+ 2 个专门验证脚本，全部要起本地服务：
+`_tools/_people-preview/` 下有 9 套回归（合计 **335 项**）+ 若干专门验证脚本，全部要起本地服务：
 
 ```bash
 node _tools/_people-preview/serve.js 4321     # 另开终端（预览页用）
@@ -279,7 +325,7 @@ export MSYS_NO_PATHCONV=1                     # ⚠️ Git Bash 不加这个，/
 
 node _tools/_mktoken.cjs                      # ⚠️ record / edit / enhance 三套需要它先自签 _token.tmp
 
-for t in cloud unlock lock hidden record edit hash enhance; do
+for t in cloud unlock lock hidden record edit hash enhance acg; do
   node "_tools/_people-preview/_test-b-$t.js"
 done
 
@@ -293,7 +339,7 @@ node _tools/_people-preview/_verify-photodel.js    # 删除路由的四道护栏
 
 覆盖：云端数据/详情页/灯箱 · 解锁链路与 SALT 根因 · 锁定功能 · 隐藏人物 · 双记录区与 Markdown ·
 三段式编辑与上传面板 · 深链 · 排位排序与点赞链路 · **空数据/降级路径** ·
-**上传命名不覆盖** · **私密人物保存** · **删除路由护栏**。
+**上传命名不覆盖** · **私密人物保存** · **删除路由护栏** · **三次元/二次元双面切换（`_test-b-acg.js` 全离线：拦截 `/api/**` 用 fixture，不碰云端）**。
 
 ⚠️ **`_verify-degraded.js` 不能省**：它用 `page.route` 把云函数整个 `abort()`，断言
 「无未捕获异常 + 明确提示 + 0 张卡片 + 搜不到任何人物姓名」。

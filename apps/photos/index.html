@@ -1,0 +1,45 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>照片墙 | YOUR-NAME</title>
+<meta name="description" content="用户的照片墙：自己拍摄的风光与人像、与同伴的合影，以及绘画、游戏截图、AI制图等创作作品。">
+<meta name="theme-color" content="#18171d">
+<link rel="icon" href="/favicon.ico">
+<!-- viewer.js v1.15.0（MIT）自托管于 vendor/viewer/，零外部请求；按钮图标由 canvas 绘制，无需额外资源 -->
+<link rel="stylesheet" href="vendor/viewer/viewer.min.css?v=1.15.0">
+<link rel="stylesheet" href="style.css?v=20261223b">
+</head>
+<body>
+
+<header class="hd">
+  <a class="hd-back" href="/" title="返回博客" aria-label="返回博客">&#8592;</a>
+  <div class="hd-t">
+    <h1>照片墙</h1>
+    <p class="hd-s" id="hdSub"></p>
+  </div>
+  <button class="hd-admin" id="admBtn" type="button" aria-label="管理照片" title="管理照片（需登录）">&#9881;</button>
+  <button class="hd-theme" id="themeBtn" type="button" aria-label="切换深浅色" title="切换深浅色">&#9680;</button>
+</header>
+
+<div class="bar">
+  <nav class="filters" id="filters" aria-label="分类筛选"></nav>
+  <!-- 管理模式工具（登录后才显示）：与分类同一行；退出登录 = 顶栏右上角按钮 -->
+  <div class="bar-tools" id="barTools" hidden>
+    <button class="adm-btn primary" id="admUp" type="button">＋ 上传<span class="adm-btn-txt">照片</span></button>
+    <button class="adm-btn" id="admReload" type="button" title="重新拉取云端清单" aria-label="重新拉取云端清单">↻<span class="adm-btn-txt"> 重新拉取</span></button>
+  </div>
+</div>
+
+<main class="grid" id="grid"></main>
+
+<footer class="ft" id="ft"></footer>
+
+<script src="vendor/viewer/viewer.min.js?v=1.15.0"></script>
+<!-- 全站统一鉴权公共件（登录 / token / 带鉴权请求）。
+     照片墙全公开、不加密，所以**不需要 secrets.js**，只引 auth.js；顺序无依赖。 -->
+<script src="../_lib/auth.js?v=20261002a"></script>
+<script src="app.js?v=20261223b"></script>
+</body>
+</html>

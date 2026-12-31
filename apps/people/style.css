@@ -760,3 +760,100 @@ html[data-theme="dark"] .sk::after{
   background:linear-gradient(100deg,transparent 25%,rgba(255,255,255,.085) 50%,transparent 75%)}
 @keyframes skShine{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
 @media(prefers-reduced-motion:reduce){.sk::after{animation:none}}
+
+/* ===================================================================
+   0. 三次元 / 二次元 双面切换 + 二次元「樱紫泡泡」皮肤（2026-12-31 加）
+   · 结构不动：只换一套 CSS 变量 + 少量定向覆盖
+   · 只在 html[data-side="acg"] 下生效；三次元面一行样式都没变
+   =================================================================== */
+.devbar .side-switch{position:relative;display:inline-flex;padding:2px;flex:none;
+  border-radius:99px;background:var(--bar-btn);border:1px solid var(--bar-bd)}
+.devbar .side-switch button{position:relative;z-index:1;border:0;background:none;
+  border-radius:99px;padding:3px 12px;font-size:12px;font-weight:700;letter-spacing:.04em;
+  color:var(--ink-soft);transition:color .25s ease;white-space:nowrap}
+.devbar .side-switch button:hover{border-color:transparent;color:var(--ink);background:none}
+.side-switch .ss-ind{position:absolute;top:2px;bottom:2px;left:2px;width:calc(50% - 2px);
+  border-radius:99px;background:var(--primary);transition:transform .3s cubic-bezier(.35,1.4,.45,1);
+  pointer-events:none}
+.side-switch button.on{color:#fff}
+.devbar .side-switch button.on:hover{color:#fff}
+.side-switch[data-active="acg"] .ss-ind{transform:translateX(100%)}
+@media(max-width:600px){.devbar b{display:none}}
+
+/* 首屏空态占位（某一面还没有数据时） */
+.hmain .hempty{position:absolute;inset:0;display:grid;place-items:center;
+  font-size:13px;color:var(--ink-soft);letter-spacing:.08em}
+
+/* 编辑面板：条件显示的资料行（[hidden] 必须显式压过 .ed-f 的 display:flex） */
+.ed-f[hidden]{display:none}
+
+/* ---------- 二次元 · 樱紫泡泡（浅色） ---------- */
+html[data-side="acg"]{
+  --bg:#fff5fa;
+  --primary:#ff6fae; --primary-deep:#e84d92;
+  --ink:#4a2547; --ink-soft:#8a6488; --faint:#c3a8c2;
+  --accent-y:#ffe08a; --accent-p:#a78bfa;
+  --line:rgba(120,60,110,.10);
+  --r:28px;
+  --fb-bg:linear-gradient(145deg,#ff9ec7 0%,#c9a2ff 58%,#9fb6ff 100%);
+  --shadow:0 8px 24px rgba(255,111,174,.16);
+  --shadow-lg:0 14px 36px rgba(160,100,220,.22);
+  --bar-bg:rgba(255,255,255,.84); --bar-fg:#4a2547; --bar-bd:rgba(255,111,174,.24);
+  --bar-btn:rgba(255,111,174,.12);
+  --kai:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+}
+html[data-side="acg"][data-theme="dark"]{
+  --bg:#1a0f22;
+  --card:#241530;
+  --primary:#ff8fc4; --primary-deep:#ff6fae;
+  --ink:#ffe9f4; --ink-soft:#c9a9c8; --faint:#8a6f8e;
+  --line:rgba(255,143,196,.16);
+  --fb-bg:linear-gradient(145deg,#b5568f 0%,#7a5bb8 58%,#4a63a8 100%);
+  --shadow:0 6px 22px rgba(0,0,0,.35);
+  --shadow-lg:0 14px 36px rgba(0,0,0,.5);
+  --bar-bg:rgba(24,12,30,.88); --bar-fg:#ffe9f4; --bar-bd:rgba(255,143,196,.22);
+  --bar-btn:rgba(255,143,196,.12);
+}
+html[data-side="acg"] body{
+  background:
+    radial-gradient(560px 440px at 8% 2%, rgba(255,143,190,.34), transparent 64%),
+    radial-gradient(520px 400px at 94% 6%, rgba(167,139,250,.28), transparent 64%),
+    radial-gradient(rgba(255,143,190,.16) 2px, transparent 2.2px) 0 0/26px 26px,
+    var(--bg);
+  background-attachment:fixed;
+}
+html[data-side="acg"][data-theme="dark"] body{
+  background:
+    radial-gradient(560px 440px at 8% 2%, rgba(255,111,174,.16), transparent 64%),
+    radial-gradient(520px 400px at 94% 6%, rgba(167,139,250,.16), transparent 64%),
+    radial-gradient(rgba(255,143,196,.07) 1.5px, transparent 1.8px) 0 0/26px 26px,
+    var(--bg);
+  background-attachment:fixed;
+}
+html[data-side="acg"] body::before{opacity:.035}
+/* 标题更圆润一点（沿用站内字体栈，不引外部字体） */
+html[data-side="acg"] .brand h1,
+html[data-side="acg"] .stage .hd h2,
+html[data-side="acg"] .sechead .t{font-weight:800;letter-spacing:.06em}
+/* 品牌 mark / 装饰件的写死色随皮肤换 */
+html[data-side="acg"] .brand .mark stop:first-child{stop-color:#ff6fae}
+html[data-side="acg"] .brand .mark stop:last-child{stop-color:#c9a2ff}
+html[data-side="acg"] .brand .mark circle{fill:#7a2f63}
+html[data-side="acg"] svg[fill="#5bbee4"]{fill:#ff6fae}
+html[data-side="acg"] svg[fill="#f2a7b8"]{fill:#a78bfa}
+html[data-side="acg"] svg[fill="#ffd873"]{fill:#ffcf5c}
+/* 二次元面的空图占位：大字用白色、更明显一点（--fb-bg 已是粉紫渐变） */
+html[data-side="acg"] .fbwrap,
+html[data-side="acg"] .rcell .av .fb,
+html[data-side="acg"] .hrail .rt .rfb{color:rgba(255,255,255,.92)}
+html[data-side="acg"][data-theme="dark"] .fbwrap,
+html[data-side="acg"][data-theme="dark"] .rcell .av .fb,
+html[data-side="acg"][data-theme="dark"] .hrail .rt .rfb{color:rgba(255,255,255,.86)}
+/* 写死天蓝的强调件随皮肤换成樱粉（首屏 k 标签 / 选中胶囊光晕 / 放大镜角标） */
+html[data-side="acg"] .hmain .cpt .k{background:rgba(255,111,174,.92);color:#fff}
+html[data-side="acg"][data-theme="dark"] .hmain .cpt .k{background:rgba(255,143,196,.92);color:#2a0f22}
+html[data-side="acg"] .chip.on{box-shadow:0 4px 12px rgba(255,111,174,.35)}
+html[data-side="acg"] .pgrid .p .zoom{background:rgba(255,111,174,.92)}
+/* 二次元详情无立绘时的占位大字：挪到右上角做水印，别压在左下角三行标题上（手机宽度实测会叠字） */
+html[data-side="acg"] .dhero .dglyph{inset:12px 20px auto auto !important;display:block !important;
+  font-size:clamp(84px,11vw,140px) !important;line-height:1;color:rgba(255,255,255,.34) !important}

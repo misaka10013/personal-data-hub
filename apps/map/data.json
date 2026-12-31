@@ -1,0 +1,13 @@
+{
+ "config": {
+  "defaultCenter": [
+   35.0,
+   105.0
+  ],
+  "defaultZoom": 5,
+  "title": "我的足迹地图"
+ },
+ "categories": [],
+ "markers": [],
+ "priv": []
+}

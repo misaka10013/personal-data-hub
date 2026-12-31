@@ -1,0 +1,8 @@
+viewer.js v1.15.0 — MIT License
+官网 https://fengyuanchen.github.io/viewerjs/
+仓库 https://github.com/fengyuanchen/viewerjs
+包源 https://registry.npmmirror.com/viewerjs/-/viewerjs-1.15.0.tgz
+获取时间 2026-09-30T14:59:17.033Z
+获取脚本 _tools/fetch-viewerjs.js
+
+本次落地：viewer.min.js / viewer.min.css / images/*.svg（0 个）

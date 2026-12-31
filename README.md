@@ -2,7 +2,7 @@
 
 一套「把散落各处的个人记录汇到一个云开发环境，再统一交给 AI 读取」的参考实现。
 
-它不是一个能直接下载安装的应用，而是**五个自建数据源 + 一个聚合云函数**的完整源码：事项台、学习库、媒体库、聊天记录读接口、语音记录同步（配套 Android App 在另一个仓库），以及把它们串起来的 `/api/ai` 数据目录。源码按真实生产结构给出，但**不含任何真实数据、真实云环境地址和凭据**——你需要接自己的环境才能跑起来。
+它不是一个能直接下载安装的应用，而是**一组自建 Web 应用 + 一个聚合云函数**的完整源码：事项台、学习库、媒体库、追星档案、足迹地图、照片墙、思想集（前端全在 `apps/` 下），外加聊天记录读接口、语音记录同步、阅读数据、MCP 服务（服务端模块），以及把它们串起来的 `/api/ai` 数据目录。源码按真实生产结构给出，但**不含任何真实数据、真实云环境地址和凭据**——你需要接自己的环境才能跑起来。
 
 ```
                     ┌──────────── 你的浏览器 ────────────┐
@@ -30,17 +30,33 @@
 
 > 这套机制的完整方法论（记录 → 基准 → 回溯 → 审计 → 协同规划）见博客长文：[从记账到 AI 审计](https://misaka10013.cn/p/417914099.html)。
 
-## 五个模块
+## 应用与模块
 
-| 模块 | 前端 | 云函数路由 | 数据库集合 | 说明 |
+### 有前端页面的应用（`apps/`）
+
+| 应用 | 前端 | 云函数 | 主要集合 | 说明 |
 |---|---|---|---|---|
 | 事项台 | `apps/todo/` | `api/todo.js` | `todo_items`、`todo_meta` | 四清单（收集箱/工作/生活/学习）、四象限、重复任务懒结算、子任务 |
-| 学习库 | `apps/learn/` | `api/learn.js` | `learn_projects/items/reviews/goals/...` | FSRS 间隔重复调度（`ts-fsrs`），刷题、错题、统计、目标、周复盘 |
+| 学习库 | `apps/learn/` | `api/learn.js`、`api/learn-fsrs.js` | `learn_projects/items/reviews/goals/...` | FSRS 间隔重复调度（`ts-fsrs`），刷题、错题、统计、目标、周复盘 |
 | 媒体库 | `apps/media/` | `api/index.js` 的 `/media/*` | `media` | 书/影/番/游条目管理，私密条目逐条 AES-256-GCM 加密 |
-| 聊天记录（只读） | 无前端 | `api/chat.js` 的 `/ai/chat` | `chat_messages`、`chat_talkers` | 两层读取（目录 → 正文）+ 正则检索；**只含读接口，采集端由用户自行实现** |
-| 语音记录（同步 + 校对） | 无前端 | `api/vl.js` 的 `/vl/*`、`/ai/voicelog` | `vl_sessions`、`vl_meta`、`vl_tasks`、`vl_writetoken`、`vl_readtoken` | 按会话同步、软删、AI 校对异步任务；数据端是[独立 Android App](https://github.com/misaka10013/voice-logger) |
+| 追星档案 | `apps/people/` | `api/index.js` 的 `/people/*` | `people` | 公众人物档案与写真，层级/地区筛选、搜索；公开读、登录写 |
+| 足迹地图 | `apps/map/` | `api/index.js` 的 `/map/*` | `map` | 点位 + Markdown 路书，私密点位与条目一样加密 |
+| 照片墙 | `apps/photos/` | `api/index.js` 的 `/photos/*` | `photos` | 云端图库：签名 URL + 缩略图，登录后上传/编辑/排序 |
+| 思想集 | `apps/thoughts/` | `api/thoughts.js` 的 `/thoughts/*`、`/ai/thoughts` | `thoughts` | 想法卡片画布 + 有向关系连线；附带 Obsidian 导入脚本 `tools/import_obsidian.py` |
 
-`apps/_lib/` 是四个**有前端**的模块共用的库：`auth.js`（登录与请求）、`secrets.js`（WebCrypto 加解密）、`photo-protect.js`（图片混淆与真加密）。
+`apps/_lib/` 是所有前端应用共用的库：`auth.js`（登录与请求）、`secrets.js`（WebCrypto 加解密）、`photo-protect.js`（图片混淆与真加密），以及 `vendor/` 里自托管的 marked / viewer。
+
+### 只服务端 / 没有独立页面的模块
+
+| 模块 | 文件 | 路由 | 说明 |
+|---|---|---|---|
+| 聊天记录（只读） | `api/chat.js` | `/ai/chat` | 两层读取（目录 → 正文）+ 正则检索；**只含读接口，采集端由用户自行实现** |
+| 语音记录（同步 + 校对） | `api/vl.js` | `/vl/*`、`/ai/voicelog` | 按会话同步、软删、AI 校对异步任务；数据端是[独立 Android App](https://github.com/misaka10013/voice-logger) |
+| 阅读记录 | `api/reading.js` | `/ai/reading` | 阅读时长/设备/时段/高亮只读；数据由 `api/rsync.js` 的 `/rsync/*` 分片同步写入 |
+| MCP 服务 | `api/mcp.js` | `/mcp` | 把读目录、读数据、写事项台等做成 MCP 工具（Streamable HTTP，无状态） |
+| 云中转 / 历史地图 / AI 补全 | `api/relay.js`、`api/atlas.js`、`api/mediaai.js`、`api/resai.js` | `/relay/*`、`/atlas/*`、`/media/ai*`、`/res/ai*` | 站点工具模块，不装不影响核心应用；用途见各文件头注释 |
+
+> 云函数 `api/index.js` 是总入口：一张路由表（`ROUTE_TABLE`）分发 `/todo/*`、`/learn/*`、`/media/*`、`/ai/*`、`/auth/*` 等全部路由，各业务模块按需 `require`。
 
 ## 三步接上你自己的环境
 

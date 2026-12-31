@@ -10,13 +10,18 @@
 <!-- viewer.js v1.15.0（MIT）—— 与照片墙共用同一份自托管副本，不复制第二份以免版本漂移；零外部请求。
      本页的样式与逻辑在 style.css / app.js（改完记得 bump 下面的 ?v=）。 -->
 <link rel="stylesheet" href="../_lib/vendor/viewer/viewer.min.css?v=1.15.0">
-<link rel="stylesheet" href="style.css?v=20261004a">
+<link rel="stylesheet" href="style.css?v=20261231b">
 </head>
 <body>
 
 <div class="devbar">
   <a class="db-back" id="dbBack" href="/" title="返回博客" aria-label="返回博客">&#8592;</a>
-  <b>追星档案</b>
+  <b id="dbTitle">追星档案</b>
+  <div class="side-switch" id="sideSwitch" role="tablist" aria-label="三次元 / 二次元">
+    <span class="ss-ind" aria-hidden="true"></span>
+    <button type="button" data-side="real" class="on" role="tab">三次元</button>
+    <button type="button" data-side="acg" role="tab">二次元</button>
+  </div>
   <span class="sp"></span>
   <button id="tb">切换深色</button>
   <button id="unlockBtn">🔒 解锁</button>
@@ -36,13 +41,13 @@
         </linearGradient></defs>
       </svg>
       <div>
-        <h1>追星档案</h1>
-        <div class="en">YOUR-NAME · PERSON ARCHIVE</div>
+        <h1 id="brandTitle">追星档案</h1>
+        <div class="en" id="brandEn">YOUR-NAME · PERSON ARCHIVE</div>
       </div>
     </div>
     <div class="r">
       收录 <b id="brandCount">0</b> 位<br>
-      写真 <b id="brandShots">0</b> 张
+      <span id="shotsLab">写真</span> <b id="brandShots">0</b> 张
     </div>
     <!-- 装饰：右上角花朵 -->
     <svg class="deco flower" style="right:14px;top:12px;opacity:.5" viewBox="0 0 32 32" fill="#5bbee4">
@@ -63,9 +68,9 @@
 
     <div class="hd">
       <div>
-        <div class="k">Featured Now</div>
-        <h2>最 近 在 看 的 人</h2>
-        <div class="sub">按关注度排序 · 自动轮播 · 点击进入人物档案</div>
+        <div class="k" id="heroK">Featured Now</div>
+        <h2 id="heroTitle">最 近 在 看 的 人</h2>
+        <div class="sub" id="heroSub">按关注度排序 · 自动轮播 · 点击进入人物档案</div>
       </div>
       <div class="r">轮播 <b id="hTotal">0</b> 位<br>共 <b id="hPool">0</b> 位在列</div>
     </div>
@@ -82,7 +87,7 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="#5bbee4">
           <path d="M12 2 L14.6 9.4 L22 12 L14.6 14.6 L12 22 L9.4 14.6 L2 12 L9.4 9.4 Z"/>
         </svg>
-        高关注度人物优先展出
+        高关注度<span id="heroFootTxt">人物优先展出</span>
       </span>
       <span style="color:var(--faint)">|</span>
       <span>鼠标移入暂停 · 每 5 秒切换</span>
@@ -110,7 +115,7 @@
   <div class="bar">
     <span class="lab">层级</span>
     <div class="chips" id="tiers"></div>
-    <span class="lab" style="margin-left:8px">地区</span>
+    <span class="lab" style="margin-left:8px" id="filterLab">地区</span>
     <div class="chips" id="regions"></div>
     <div class="search">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -127,7 +132,7 @@
     <svg width="18" height="18" viewBox="0 0 24 24" fill="#f2a7b8">
       <path d="M12 2 L14.6 9.4 L22 12 L14.6 14.6 L12 22 L9.4 14.6 L2 12 L9.4 9.4 Z"/>
     </svg>
-    <span class="t">全 部 人 物</span>
+    <span class="t" id="secTitle">全 部 人 物</span>
     <span class="n" id="cnt"></span>
     <button class="unlock-pill" id="unlockPill" hidden>🔒 解锁查看</button>
     <span class="ln"></span>
@@ -166,8 +171,8 @@
 <!-- 解锁弹窗 -->
 <div class="modal" id="pwModal" hidden>
   <div class="mcard">
-    <h3>🔓 解锁追星档案</h3>
-    <p class="msub">输入主密码，解锁私密人物、私密评价与私密写真（一次解锁，本标签页全程免密）</p>
+    <h3 id="pwTitle">🔓 解锁追星档案</h3>
+    <p class="msub" id="pwSub">输入主密码，解锁私密人物、私密评价与私密写真（一次解锁，本标签页全程免密）</p>
     <input type="password" id="pwInput" placeholder="主密码" autocomplete="current-password">
     <div class="mbtns">
       <button class="chip" id="pwCancel">取消</button>
@@ -182,6 +187,6 @@
 <script src="../_lib/secrets.js"></script>
 <script src="../_lib/auth.js"></script>
 <script src="../_lib/photo-protect.js"></script>
-<script src="app.js?v=20261004a"></script>
+<script src="app.js?v=20261231b"></script>
 </body>
 </html>

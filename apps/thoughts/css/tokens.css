@@ -1,0 +1,122 @@
+/* ============================================================
+   思想集 · 设计令牌
+   ------------------------------------------------------------
+   视觉语言：深色顶栏 + 白画布 + 浅灰网格（继承白板原型，用户认可的那版）
+   令牌分层沿用 learn/css/tokens.css 的写法：颜色 / 字号 / 间距 / 圆角 / 阴影
+   ⚠️ 这个文件只放变量，不放任何选择器逻辑
+   ============================================================ */
+
+:root {
+  /* ---------- 画布 ---------- */
+  --bg-canvas:      #fbfbfa;
+  --grid-line:      #e9e7e2;   /* 细网格 1 格 */
+  --grid-line-major:#dad7d0;   /* 粗网格 5 格 */
+
+  /* ---------- 顶栏（深） ---------- */
+  --bar-bg:         #23221f;
+  --bar-bg-soft:    #2e2d29;
+  --bar-text:       #e9e7e3;
+  --bar-text-dim:   #918e88;
+  --bar-line:       rgba(255, 255, 255, .09);
+  --bar-hover:      rgba(255, 255, 255, .10);
+  --bar-active:     #e0553f;
+
+  /* ---------- 面板（浅） ---------- */
+  --panel:          #ffffff;
+  --panel-soft:     #f7f6f4;
+  --panel-line:     #e8e6e1;
+  --ink:            #23221f;
+  --ink-2:          #5c5a55;
+  --ink-3:          #918e88;
+  --ink-4:          #b6b3ac;
+
+  /* ---------- 品牌 ---------- */
+  --accent:         #e0553f;
+  --accent-soft:    #fdf0ed;
+  --accent-line:    #f0c9c0;
+
+  /* ---------- 语义 ---------- */
+  --ok:             #4f8a62;
+  --ok-soft:        #eaf2ed;
+  --warn:           #b08a3e;
+  --warn-soft:      #faf3e4;
+  --danger:         #c2564a;
+  --danger-soft:    #fbeeec;
+  --info:           #5b7fbf;
+  --info-soft:      #edf2fa;
+
+  /* ---------- 便签底色（六色，与 schema.js 的 COLORS 必须一致） ---------- */
+  --note-amber:     #fdf3d4;
+  --note-rose:      #fbe2e1;
+  --note-sky:       #deedf9;
+  --note-mint:      #deefe3;
+  --note-lilac:     #ebe4f7;
+  --note-sand:      #f2ebdf;
+
+  /* 已弃节点的底色：不用任何便签色，等于去饱和。
+     用便签色会让人误以为这条还是有效内容 */
+  --note-ghost:     #efeeea;
+
+  /* ---------- 字号阶梯 ---------- */
+  --fs-h1:    clamp(18px, 2vw, 21px);
+  --fs-h2:    16px;
+  --fs-h3:    14px;
+  --fs-body:  14px;
+  --fs-small: 12.5px;
+  --fs-mini:  11px;
+
+  /* ---------- 间距阶梯 ---------- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  /* ---------- 圆角 ---------- */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  /* ---------- 阴影 ---------- */
+  --shadow-note:  0 1px 2px rgba(35, 34, 31, .06), 0 6px 18px -8px rgba(35, 34, 31, .13);
+  --shadow-pop:   0 8px 30px -8px rgba(35, 34, 31, .22);
+  --shadow-panel: -12px 0 40px -12px rgba(35, 34, 31, .18);
+
+  /* ---------- 布局 ---------- */
+  --bar-h:      52px;
+  --panel-w:    440px;
+  --z-canvas:   1;
+  --z-float:    30;
+  --z-panel:    50;
+  --z-bar:      60;
+  --z-modal:    80;
+}
+
+/* 暗色：画布反相，顶栏保持深色（不跟着变，否则层次会糊） */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-canvas:      #1a1917;
+    --grid-line:      #232220;
+    --grid-line-major:#2c2b28;
+
+    --panel:          #232220;
+    --panel-soft:     #2a2927;
+    --panel-line:     #343330;
+    --ink:            #e9e7e3;
+    --ink-2:          #b6b3ac;
+    --ink-3:          #8f8c86;
+    --ink-4:          #6b6862;
+
+    --shadow-note:  0 1px 2px rgba(0, 0, 0, .3), 0 8px 20px -8px rgba(0, 0, 0, .5);
+
+    --note-amber:     #4a4228;
+    --note-rose:      #4a2f2e;
+    --note-sky:       #263a4a;
+    --note-mint:      #2a4033;
+    --note-lilac:     #383049;
+    --note-sand:      #3d372c;
+    --note-ghost:     #2b2a27;
+  }
+}

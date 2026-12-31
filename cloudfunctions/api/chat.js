@@ -2,8 +2,8 @@
 /* 聊天记录只读接口（2026-11-11 从独立云函数 chatapi 并入本函数）
  * =========================================================
  * 用途：给用户的日记 AI 按需检索「今天/这周我和谁聊了什么」。
- *       聊天数据由采集云函数经微信 iLink 官方通道收下来，存在
- *       chat_messages / chat_talkers 两个集合里（采集端由用户自行实现，见 README）。
+ *       聊天数据由 clawbot 云函数经微信 iLink 官方通道收下来，存在
+ *       chat_messages / chat_talkers 两个集合里（见 cloudfunctions/clawbot）。
  *
  * 两层读取结构（这是设计核心，别把两层合成一层 —— 合了 AI 就得整份拉）：
  *   第 1 层 目录：不给 talker → 按天、按会话聚合，只给「谁、几条、几点到几点、尾句」
@@ -328,8 +328,8 @@ module.exports = function (ctx) {
       L.push('## ' + day.date + ' ' + day.weekday + ' · ' + day.count + ' 条 · ' + day.talkers.length + ' 个会话');
       day.talkers.forEach(function (t) {
         /* ★ 会话名用「」包起来，类型标签一律放在「」**外面**（2026-11-11 修）。
-           原来写成「<会话名>〔私聊〕 4 条」，标签和名字之间没有分隔符，
-           日记 AI 照抄整串当 talker 去查 —— 库里存的是干净的「<会话名>」，于是 0 条。
+           原来写成「Citera〔私聊〕 4 条」，标签和名字之间没有分隔符，
+           日记 AI 照抄整串当 talker 去查 —— 库里存的是干净的「Citera」，于是 0 条。
            更糟的是当时查不到还返回 200+0 条，她无从判断是自己抄错还是真没消息。
            「」就是给 AI 的边界标记：抄引号里的原文，别抄标签。 */
         let line = '- 「' + t.talker + '」' + tagOf(t.type) + ' · ' + t.count + ' 条 · ' + t.firstAt + '–' + t.lastAt;
@@ -339,7 +339,7 @@ module.exports = function (ctx) {
     });
     L.push('');
     L.push('读正文：同一地址加 &talker=<「」里的原文>&from=<日期>&to=<日期>');
-    L.push('⚠️ talker 只填「」里面那段（例如 <会话名>）。**不要带上〔私聊〕/〔笔记〕这类标签** —— ' +
+    L.push('⚠️ talker 只填「」里面那段（例如 Citera）。**不要带上〔私聊〕/〔笔记〕这类标签** —— ' +
       '标签是给人看的，库里没有它，带上去会查不到。');
     L.push('★ 想一次拿区间内**全部会话的正文**（写日记常用）：加 &mode=timeline，按时间合并返回，不用一个会话发一次请求。');
     return L.join('\n');
@@ -451,7 +451,7 @@ module.exports = function (ctx) {
       if (q.talker && String(q.talker).trim()) {
         const limit = Math.min(Math.max(parseInt(q.limit, 10) || (format === 'md' ? 200 : 100), 1), BODY_MAX);
         const offset = Math.max(parseInt(q.offset, 10) || 0, 0);
-        /* ★ 查之前先解析名称（2026-11-11 修）：抄了「<会话名>〔私聊〕」也能命中，
+        /* ★ 查之前先解析名称（2026-11-11 修）：抄了「Citera〔私聊〕」也能命中，
            真查不到就 404 并把现有会话列出来 —— 原来静默返回 200+「共 0 条」，
            AI 无法区分「抄错名字」和「这个会话真没消息」，只能瞎猜。 */
         const who = await resolveTalker(String(q.talker).trim());

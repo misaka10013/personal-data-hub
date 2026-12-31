@@ -12,12 +12,19 @@
  *     · routeMain 的 try/catch 会接住，其余 36 条路由完全不受影响
  *   代价是多一次 require 调用（有模块缓存，实际上只在第一次查表）。
  *
- * ★ 职责边界：服务端只做「存 + 校验 + 计数」，**不算 FSRS**
+ * ★ 职责边界：**网页前端走的那条路**上，服务端只做「存 + 校验 + 计数」，不算 FSRS
  *   S / D / R 由前端用 ts-fsrs 算好提交（本文件只做范围校验后落库）。
  *   为什么：算两遍必然漂移 —— 前端算的与后端算的只要差一点，
  *   「练习中显示的 S/D/R」和「库里存的」就永远对不上，而这种错极难发现。
  *   安全性上不吃亏：learn_reviews 是**只追加的事件流**，
  *   将来任何一天都能拿它把全部状态重算一遍（这也正是「事件流是唯一事实源」的价值）。
+ *
+ *   ⚠️ **唯一的例外是 MCP 回写**（2026-11-27 加的 aiWrite）：AI 手里没有 ts-fsrs，
+ *      它只给得出「记住了 / 没记住」。若也要求它传 fsrs 状态，结果只会是
+ *      stateSanitize 返回空对象 → **事件记了但 due 不推进** → 那个词永远留在队列里。
+ *      所以这条路在服务端算，用 learn-fsrs.js（与前端同一个 ts-fsrs 文件、同一组参数），
+ *      并由 _tools/learn-fsrs-parity.cjs 对拍保证两边不漂。这是「故意算两遍」，
+ *      与上面「不要算两遍」并不矛盾：那里是同一件事算两次，这里是**只有一边算得出来**。
  *
  * ★ 鉴权：学习库**全私有** —— 包括读接口。所有路由都要求 token。
  *   因此 learn_items **没有** isPublic 字段（比设计文档更简单也更安全）。
@@ -25,6 +32,12 @@
  * ★ 幂等：每个条目/事件都带 rid。导入 1000 题重复点两次不能重复插。
  * ========================================================= */
 'use strict';
+
+/* 服务端 FSRS —— **只给 aiWrite（MCP 回写）用**，网页那条路仍由前端算。
+   与前端 source/learn/js/fsrs.js 是同一套算法的两份实现，由 _tools/learn-fsrs-parity.cjs 对拍。
+   ⚠️ 它 require 的 ./ts-fsrs.umd.js 与前端 source/learn/vendor/ 下那份是**同一个文件**，
+      这是刻意的：只要文件相同，两边就不可能因为版本差异算出差值。 */
+const learnFsrs = require('./learn-fsrs.js');
 
 const COLL_PROJECTS = 'learn_projects';
 const COLL_ITEMS = 'learn_items';
@@ -482,7 +495,10 @@ module.exports = function (ctx) {
       front: frontR.value,
       tags: [],
       note: str(o.note, 8000),
-      source: ['manual', 'import', 'sentence'].indexOf(String(o.source)) >= 0
+      /* 'ai' 是 2026-11-27 加的：AI 在对话里发现你不认识某个词，就地建题。
+         单独成一类而不是塞进 manual，是因为它要回答的问题不同 ——
+         「AI 随手建的题，后来真的练对了吗」，这个数只有分开统计才看得见。 */
+      source: ['manual', 'import', 'sentence', 'ai'].indexOf(String(o.source)) >= 0
         ? String(o.source)
         : (defaultSource || 'manual')
     };
@@ -918,7 +934,12 @@ module.exports = function (ctx) {
       d: clampNum(o.d, 0, 10, 0),
       state: clampInt(o.state, 0, 3, 0),
       reps: clampInt(o.reps, 0, 1000000, 0),
-      mode: ['due', 'free', 'weak', 'new'].indexOf(String(o.mode)) >= 0 ? String(o.mode) : 'due',
+      /* mode 是「这次复习从哪个入口来」的标签，只用于事后分析，不参与调度。
+         ★ 2026-11-27 加 'chat'：MCP 回写的复习来自「AI 对话里被顺带测了一次」，
+           与 due（按队列练）/free（随便练）/weak（专练弱项）/new（练新题）都不同。
+           不加的话它们会被兜底成 'due'，于是「对话里测出的掌握度 vs 刷题测出的」
+           这个最该看的对比，永远没有数据。 */
+      mode: ['due', 'free', 'weak', 'new', 'chat'].indexOf(String(o.mode)) >= 0 ? String(o.mode) : 'due',
       goalId: str(o.goalId, 64),
       sessionId: str(o.sessionId, 64)
     };
@@ -975,52 +996,84 @@ module.exports = function (ctx) {
     if (list.length > IMPORT_MAX) return fail(400, '单次最多提交 ' + IMPORT_MAX + ' 条');
 
     const now = shStamp(), day = shDay();
-    const errors = [], written = [];
     try {
-      for (let i = 0; i < list.length; i++) {
-        const s = reviewSanitize(list[i]);
-        if (s.error) { errors.push({ index: i, error: s.error }); continue; }
-        const ev = Object.assign({}, s.value, {
-          rid: str(list[i] && list[i].rid, 64) || rid('rv'),
-          timestamp: now, day: day, createdAt: now
-        });
-        /* 事件先落库：宁可状态没推进，也不能丢事件（状态可由事件重算，反过来不行） */
-        await db.collection(COLL_REVIEWS).add(ev);
-        written.push(ev);
-
-        const st = stateSanitize(list[i] && list[i].fsrs);
-        if (Object.keys(st).length) {
-          /* ⚠️ 只在调用方**没给** lastReview 时才用事件当天兜底 ——
-             初版这里是无条件 `st.lastReview = day`，会把前端传来的精确复习日覆盖掉，
-             于是「上次复习时间」永远等于今天，elapsed_days 恒为 0、S 涨不上去。
-             这类错很隐蔽：数据看着都有值，只是每一道题的记忆强度都卡在原地。 */
-          if (st.lastReview === undefined) st.lastReview = day;
-          st.updatedAt = now;
-          try { await db.collection(COLL_ITEMS).doc(ev.itemId).update(st); }
-          catch (e) { errors.push({ index: i, error: '事件已记，但状态更新失败：' + e.message }); }
-        }
-      }
-
-      /* 会话级派生：答对率 / 耗时 —— 会话本身不落库（已定），这些数用的时候现算 */
-      const right = written.filter(function (x) {
-        return x.result === 'correct' || x.result === 'remembered';
-      }).length;
-      const answered = written.filter(function (x) { return x.result !== 'skipped'; }).length;
-      const ms = written.reduce(function (a, x) { return a + (x.responseTimeMs || 0); }, 0);
-
+      const r = await commitReviews(list, now, day);
       /* ⚠️ 一条都没写成功时**必须报错，不能返回 200**。
          初版这里是直接 ok({written:0, failed:1}) —— 那等于「提交失败但接口说成功」，
          调用方只要漏看 failed 字段就会以为已经记上了（练习数据静默丢失，最难发现的那种）。
          由本地自检抓到（2026-10-16）。部分成功仍返回 200 + errors（批量场景需要它继续）。 */
-      if (!written.length) {
-        return fail(400, errors.length ? errors[0].error : '没有可写入的复习记录', { errors: errors });
+      if (!r.written.length) {
+        return fail(400, r.errors.length ? r.errors[0].error : '没有可写入的复习记录', { errors: r.errors });
       }
+      return ok(sessionSummary(r.written, r.errors));
+    } catch (e) {
+      return fail(500, '提交复习失败：' + e.message);
+    }
+  }
 
-      /* 顺带把结构版本打进库（**整批只写一次**，不逐条写）。
-         ⚠️ 用 set 覆盖而不是 update：这是单例配置文档，单账号无并发问题。
-         ⚠️ 失败必须吞掉：版本只是元数据，绝不能因为写元数据失败而让复习落库报错。
-            而且这个 catch 还有个副作用是好的 —— 集合不存在时 set 可能抛错，
-            吞掉后接口照样成功，下次再试。 */
+  /* =========================================================
+   * 四·一、落库内核 + 会话摘要（2026-11-27 抽出）
+   * ---------------------------------------------------------
+   * review()（网页前端提交）与 aiWrite()（MCP 回写）共用这两段。
+   * ⚠️ 抽出来的动机只有一条：两条路必须写同一份事件、走同一套兜底规则。
+   *    若各写一遍，「状态更新失败还算不算成功」「没给 lastReview 时兜底成哪天」
+   *    这些细节迟早分叉 —— 而分叉的表现是统计数字慢慢对不上，且**不报错**。
+   * ========================================================= */
+
+  /** 会话级派生：答对率 / 耗时 —— 会话本身不落库（已定），这些数用的时候现算 */
+  function sessionSummary(written, errors) {
+    const right = written.filter(function (x) {
+      return x.result === 'correct' || x.result === 'remembered';
+    }).length;
+    const answered = written.filter(function (x) { return x.result !== 'skipped'; }).length;
+    const ms = written.reduce(function (a, x) { return a + (x.responseTimeMs || 0); }, 0);
+    return {
+      written: written.length,
+      failed: errors.length,
+      errors: errors,
+      session: {
+        sessionId: written.length && written[0].sessionId || '',
+        answered: answered, right: right,
+        acc: answered ? right / answered : 0,
+        minutes: Math.round(ms / 60000)
+      }
+    };
+  }
+
+  /** 一批 review 落库：先追加事件、再推进题目状态。返回 { written, errors }。 */
+  async function commitReviews(list, now, day) {
+    const errors = [], written = [];
+    for (let i = 0; i < list.length; i++) {
+      const s = reviewSanitize(list[i]);
+      if (s.error) { errors.push({ index: i, error: s.error }); continue; }
+      const ev = Object.assign({}, s.value, {
+        rid: str(list[i] && list[i].rid, 64) || rid('rv'),
+        timestamp: now, day: day, createdAt: now
+      });
+      /* 事件先落库：宁可状态没推进，也不能丢事件（状态可由事件重算，反过来不行） */
+      try { await db.collection(COLL_REVIEWS).add(ev); }
+      catch (e) { errors.push({ index: i, error: '事件写入失败：' + e.message }); continue; }
+      written.push(ev);
+
+      const st = stateSanitize(list[i] && list[i].fsrs);
+      if (Object.keys(st).length) {
+        /* ⚠️ 只在调用方**没给** lastReview 时才用事件当天兜底 ——
+           初版这里是无条件 `st.lastReview = day`，会把前端传来的精确复习日覆盖掉，
+           于是「上次复习时间」永远等于今天，elapsed_days 恒为 0、S 涨不上去。
+           这类错很隐蔽：数据看着都有值，只是每一道题的记忆强度都卡在原地。 */
+        if (st.lastReview === undefined) st.lastReview = day;
+        st.updatedAt = now;
+        try { await db.collection(COLL_ITEMS).doc(ev.itemId).update(st); }
+        catch (e) { errors.push({ index: i, error: '事件已记，但状态更新失败：' + e.message }); }
+      }
+    }
+
+    /* 顺带把结构版本打进库（**整批只写一次**，不逐条写）。
+       ⚠️ 用 set 覆盖而不是 update：这是单例配置文档，单账号无并发问题。
+       ⚠️ 失败必须吞掉：版本只是元数据，绝不能因为写元数据失败而让复习落库报错。
+          而且这个 catch 还有个副作用是好的 —— 集合不存在时 set 可能抛错，
+          吞掉后接口照样成功，下次再试。 */
+    if (written.length) {
       try {
         await db.collection(COLL_META).doc('schema').set({
           version: SCHEMA_VERSION, updatedAt: now, by: 'learn/review'
@@ -1033,21 +1086,376 @@ module.exports = function (ctx) {
          ⚠️ 为什么不放在「写事件」的循环里：那一层如果抛错，会让一条事件
             既没进明细也没进汇总，而事件的完整性比计数重要得多。 */
       try { await bumpDaily(written); } catch (e) { /* 忽略：缓存 */ }
-
-      return ok({
-        written: written.length,
-        failed: errors.length,
-        errors: errors,
-        session: {
-          sessionId: written.length && written[0].sessionId || '',
-          answered: answered, right: right,
-          acc: answered ? right / answered : 0,
-          minutes: Math.round(ms / 60000)
-        }
-      });
-    } catch (e) {
-      return fail(500, '提交复习失败：' + e.message);
     }
+    return { written: written, errors: errors };
+  }
+
+  /* =========================================================
+   * 四·二、MCP 回写（2026-11-27 加）
+   * ---------------------------------------------------------
+   * 场景：AI 在英语对话里顺带考了一个词，你没答上来 —— 这件事应该
+   * 等价于「在学习库里做了一道记忆题」，而不是只在聊天记录里留个印象。
+   *
+   * 入口只有 mcp.js 的 write_review 工具，**刻意不挂 HTTP 路由**：
+   *   鉴权在 mcp.js 的 learnWriteAuth 完成，这里不再验 HTTP token。
+   * ⚠️ 所以这两个函数**绝不能**出现在 index.js 的路由表里 —— 那等于开了个无鉴权写口。
+   *    统一 ai* 前缀命名也是为了以后 grep 得到「哪些是给 AI 的」。
+   *
+   * ★ 为什么服务端必须自己算 FSRS：见本文件头部「唯一的例外」那一段。
+   * ★ 为什么 AI 只给 result 不给 rating：让 AI 判断「1~4 档里的哪一档」是不可靠的
+   *   （它没有你的主观感受，只会一律给 3）。所以只收「记住 / 没记住」这种
+   *   它能从行为上观察到的事实，rating 由 ratingOf 按既定口径派生。
+   * ========================================================= */
+
+  /** 项目定位：先当 id 试，再当名字试 —— AI 只记得住名字，记不住 _id */
+  async function resolveProject(v) {
+    const s = str(v, 64);
+    if (!s) return null;
+    try {
+      const g = await db.collection(COLL_PROJECTS).doc(s).get();
+      const d = g && g.data && g.data[0];
+      if (d) return d;
+    } catch (e) { /* 不是 id，往下当名字试 */ }
+    const list = await fetchAll(COLL_PROJECTS, function (qq) { return qq.where({ name: s }); }, 5);
+    return list[0] || null;
+  }
+
+  /* 项目清单（名字 + 条数）—— 只给「调用方必须收窄却不知道该收窄到哪」时用，
+     所以走的是错误分支，不在正常路径上。7 个项目 = 7 次 count，
+     换来 AI 一次就能选对，比它盲猜五六次便宜得多。 */
+  async function projectMenu() {
+    let ps = [];
+    try { ps = await fetchAll(COLL_PROJECTS, function (qq) { return qq.orderBy('createdAt', 'asc'); }, 50); }
+    catch (e) { return '（项目清单读取失败，请直接用 read_data(dataset=learn) 查看）'; }
+    if (!ps.length) return '（库里还没有任何项目，先在网页上建一个）';
+    const lines = [];
+    for (let i = 0; i < ps.length; i++) {
+      const c = await db.collection(COLL_ITEMS).where({ projectId: ps[i]._id }).count()
+        .catch(function () { return { total: 0 }; });
+      lines.push('- ' + (ps[i].name || '(未命名)') + '：' + (Number(c && c.total) || 0) + ' 条');
+    }
+    return '现有项目：\n' + lines.join('\n');
+  }
+
+  async function itemById(id) {
+    if (!id) return null;
+    try {
+      const g = await db.collection(COLL_ITEMS).doc(id).get();
+      const d = g && g.data && g.data[0];
+      return d || null;
+    } catch (e) { return null; }
+  }
+
+  /** 按 (项目, 题干) 找题 —— 建题前的查重键就是这两个。
+      没有 lemma 那种形态归并，是**有意的取舍**：这个库是手动导入「我不熟的词」，
+      导进来的就是原形；硬做屈折归并会把「一个词一条」变成「一个词一条 + 一堆别名」，
+      在几百条的量级上，维护成本远大于收益。 */
+  async function itemByFront(projectId, front) {
+    const list = await fetchAll(COLL_ITEMS, function (qq) {
+      return qq.where({ projectId: projectId, front: front });
+    }, 12);
+    if (!list.length) return null;
+    /* 同题有多条时取**最早**的一条：其余是多手建出来的重复题，
+       把复习摊到几条上，每条都永远到不了「已掌握」。 */
+    list.sort(function (a, b) { return String(a.createdAt).localeCompare(String(b.createdAt)); });
+    return list[0];
+  }
+
+  /** AI 建题（source='ai'）。back 必填 —— 空壳题进库，复习时无从判断对错。 */
+  async function createItemForAi(projectId, front, back, tags, note) {
+    if (!back) {
+      return { error: '建新题必须给 back（释义）。空壳题进了库，复习时无从判断对错。' };
+    }
+    const s = itemSanitize({
+      projectId: projectId, type: 'memory', front: front, back: back,
+      tags: Array.isArray(tags) ? tags : [], note: note || '', source: 'ai'
+    }, 'ai');
+    if (s.error) return { error: s.error };
+    const now = shStamp();
+    const doc = Object.assign({}, s.value, freshState(), {
+      rid: rid('it'), createdAt: now, updatedAt: now
+    });
+    const r = await db.collection(COLL_ITEMS).add(doc);
+    doc._id = (r && (r.id || r._id)) || '';
+    if (!doc._id) return { error: '建题成功但没拿到 id' };
+    return { doc: doc };
+  }
+
+  /**
+   * 跨项目取「今天该练的」（MCP read_review_queue）。
+   * 与 queue() 的区别只有两条，但都很关键：
+   *   ① **跨项目** —— 不指定 project 时扫全库，因为「对话里该塞哪个词」不该按项目切；
+   *   ② **带 r（可提取性）** —— AI 要的不是「在不在库里」这个布尔值，而是
+   *      「他现在大概忘到什么程度」。给布尔值，它会去回避你已经掌握的词。
+   */
+  async function aiQueue(opts) {
+    const o = opts || {};
+    const want = clampInt(o.limit, 1, 100, 20);
+    const today = shDay();
+    let projectId = '';
+    let projectName = '';
+    if (o.project) {
+      const p = await resolveProject(o.project);
+      if (!p) return { error: '找不到项目：' + o.project + '\n' + await projectMenu() };
+      projectId = p._id;
+      projectName = p.name || '';
+    }
+    /* 扫描上限：小库直接全拉（一次几百毫秒，代码最简单）。
+       但「全拉再筛」在 1 万条的库上要翻上百页 —— 而到期 / 新题 / 偏弱这三类
+       各自都有索引可用，所以超过上限就改成定向查询，而不是报错。
+       ⚠️ 初版这里只做了「超过就报错，让人指定 project」。那段在真实数据上立刻现原形：
+          日语库 10101 条，指定了项目照样超上限，于是 AI 拿到「请挑一个项目」，
+          挑完再拿到同一句话，来回打转。上限必须能自己降级，不能只会拒绝。 */
+    const SCAN_MAX = 4000;
+    const _ = db.command;
+    const where = projectId ? { projectId: projectId } : {};
+    const now = new Date();
+
+    const dueArr = [], freshArr = [], weakArr = [];
+    let total = 0;
+
+    const pushRec = function (i, arr) {
+      arr.push({
+        id: i._id,
+        projectId: i.projectId,
+        front: String(i.front || '').slice(0, 200),
+        back: String(i.back || '').slice(0, 300),
+        reps: Number(i.reps) || 0,
+        lapses: Number(i.lapses) || 0,
+        due: String(i.due || '').slice(0, 10),
+        /* 两位小数够了：AI 要的是「大概忘了」这种量级判断，不是精确值 */
+        r: Math.round(learnFsrs.retrievabilityOf(i, now) * 100) / 100
+      });
+    };
+
+    /* count 不搬文档，几万条也是毫秒级 —— 先量一下再决定走哪条路 */
+    try {
+      const c = await db.collection(COLL_ITEMS).where(where).count();
+      total = Number(c && c.total) || 0;
+    } catch (e) { total = 0; }
+
+    /* 不指定项目且全库过大 → 这时才必须让调用方收窄（跨项目定向查询要跑 7 次） */
+    if (!projectId && total > SCAN_MAX) {
+      return { error: '跨项目扫描太慢（全库 ' + total + ' 条，上限 ' + SCAN_MAX + '）。请挑一个项目带上：\n' + await projectMenu() };
+    }
+
+    const narrowed = total > SCAN_MAX;
+    if (narrowed) {
+      /* --- 大项目：定向查询（每类只取 want 条，够挑就行） --- */
+      const q1 = await fetchAll(COLL_ITEMS, function (qq) {
+        return qq.where(Object.assign({}, where, { reps: _.gte(1), due: _.lte(today) })).orderBy('due', 'asc');
+      }, want);
+      q1.forEach(function (i) { pushRec(i, dueArr); });
+
+      const q2 = await fetchAll(COLL_ITEMS, function (qq) {
+        return qq.where(Object.assign({}, where, { reps: 0 })).orderBy('createdAt', 'asc');
+      }, want);
+      q2.forEach(function (i) { pushRec(i, freshArr); });
+
+      /* 偏弱 = lapses>0 或 reps<2，与上面全扫分支口径一致。
+         拆成两问再合并：reps==1（不论有没有漏过）和 lapses>0（练过两次以上还在漏）。 */
+      const q3 = await fetchAll(COLL_ITEMS, function (qq) {
+        return qq.where(Object.assign({}, where, { reps: 1 })).orderBy('lapses', 'desc');
+      }, want);
+      const q4 = await fetchAll(COLL_ITEMS, function (qq) {
+        return qq.where(Object.assign({}, where, { lapses: _.gte(1) })).orderBy('lapses', 'desc');
+      }, want);
+      const seen = Object.create(null);
+      q3.concat(q4).forEach(function (i) {
+        if (seen[i._id]) return;
+        seen[i._id] = 1;
+        pushRec(i, weakArr);
+      });
+    } else {
+      const all = await fetchAll(COLL_ITEMS, function (qq) {
+        return qq.where(where).orderBy('createdAt', 'asc');
+      }, SCAN_MAX + 1);
+      all.forEach(function (i) {
+        if (i.reps > 0 && i.due && String(i.due).slice(0, 10) <= today) pushRec(i, dueArr);
+        else if (!i.reps) pushRec(i, freshArr);
+        /* 「偏弱」的判定与 queue() 逐字一致（lapses>0 或 reps<2）——
+           两处用不同口径的话，对话里抽到的题和网页上抽到的题会不是同一批，
+           而表现是「今天网页说练完了，对话里又给我一堆」。 */
+        else if (Number(i.lapses) > 0 || Number(i.reps) < 2) pushRec(i, weakArr);
+      });
+    }
+
+    dueArr.sort(function (a, b) { return String(a.due).localeCompare(String(b.due)); });
+    weakArr.sort(function (a, b) { return (Number(b.lapses) || 0) - (Number(a.lapses) || 0); });
+
+    const picked = dueArr.concat(freshArr, weakArr).slice(0, want);
+    return {
+      project: projectName || '(全部项目)',
+      today: today,
+      total: total,
+      /* narrowed 时各池只取了 want 条，所以这几个数是下限而不是全量 —— 由 partial 标记 */
+      partial: narrowed,
+      pool: { due: dueArr.length, fresh: freshArr.length, weak: weakArr.length },
+      items: picked,
+      /* 少给不补足：绝不用已掌握的题凑数（与 queue() 同一条规矩） */
+      short: picked.length < want
+    };
+  }
+
+  /**
+   * MCP 回写：把「对话里测出来的一次结果」写成一条 review，并推进 FSRS 状态。
+   * payload = { project?, sessionId?, reviews: [{ itemId | front, result, ... }] }
+   *   · 给了 itemId → 直接定位
+   *   · 只给 front + project → 按题干查重；查不到且 create:true 就顺手建题
+   */
+  async function aiWrite(payload) {
+    const p = payload || {};
+    const list = Array.isArray(p.reviews) ? p.reviews : (p.review ? [p.review] : []);
+    if (!list.length) return { error: '缺少 reviews（至少一条）' };
+    if (list.length > 30) return { error: '单次最多 30 条 —— 对话里一次也测不了这么多，分批来' };
+
+    const now = shStamp(), day = shDay();
+    /* sessionId 让同一轮对话的多条复习能在库里归到一起（复盘「那次聊完记住了几个」）。
+       不给就按分钟生成一个，保证同一次调用内一致。 */
+    const sessionId = str(p.sessionId, 64) || ('chat-' + now.replace(/[^0-9]/g, '').slice(0, 14));
+    let defaultProject = null;
+    if (p.project) {
+      defaultProject = await resolveProject(p.project);
+      if (!defaultProject) return { error: '找不到项目：' + p.project + '（用 read_data(dataset=learn) 看有哪些项目）' };
+    }
+
+    const notes = [];
+    const plan = [];
+
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i] || {};
+      const result = str(r.result, 16);
+      if (RESULT_SET.indexOf(result) < 0) {
+        notes.push({ index: i, skipped: '未知 result：' + (result || '(空)') +
+          '（只能是 correct / wrong / remembered / forgot / skipped）' });
+        continue;
+      }
+      let item = null;
+      if (r.itemId) {
+        item = await itemById(str(r.itemId, 64));
+        if (!item) { notes.push({ index: i, skipped: '找不到题目 id：' + r.itemId }); continue; }
+      } else {
+        let proj = defaultProject;
+        if (r.project) {
+          proj = await resolveProject(r.project);
+          if (!proj) { notes.push({ index: i, skipped: '找不到项目：' + r.project }); continue; }
+        }
+        if (!proj) { notes.push({ index: i, skipped: '没给 itemId，也没给 project —— 定位不到是哪道题' }); continue; }
+        const front = str(r.front, 4000);
+        if (!front) { notes.push({ index: i, skipped: '没给 itemId 也没给 front' }); continue; }
+        item = await itemByFront(proj._id, front);
+        if (!item) {
+          if (r.create !== true) {
+            notes.push({ index: i, skipped: '「' + front + '」不在「' + (proj.name || '') +
+              '」里。要顺手建题请带 create:true 且给 back（释义）。' });
+            continue;
+          }
+          const made = await createItemForAi(proj._id, front, r.back, r.tags, r.note);
+          if (made.error) { notes.push({ index: i, skipped: made.error }); continue; }
+          item = made.doc;
+          notes.push({ index: i, created: front });
+        }
+      }
+      plan.push({ item: item, r: r, result: result, index: i });
+    }
+
+    if (!plan.length) return { error: '没有一条能落地', notes: notes };
+
+    /* 逐条算 FSRS —— 这里就是「服务端算」那句话的落点。
+       ⚠️ now 传同一个时刻给所有条目：同一批里的时间必须一致，
+          否则同一轮对话里的几条会按微秒差走出不同间隔，排查起来毫无头绪。 */
+    const at = new Date(now);
+    const rows = plan.map(function (x) {
+      const rating = learnFsrs.ratingOf(x.result, { rating: x.r.rating, easy: x.r.easy === true });
+      const g = learnFsrs.grade(x.item, rating, at);
+      const prevLast = learnFsrs.anyDate(x.item.lastReviewAt) || learnFsrs.dateOfDay(x.item.lastReview);
+      const elapsed = prevLast ? Math.round(Math.max(0, (at.getTime() - prevLast.getTime()) / 86400000) * 10) / 10 : 0;
+      return {
+        plan: x,
+        payload: {
+          /* ★ rid 用**确定性**拼法（session + 题目），而不是随机串。
+             这是为了下面那道幂等 —— 随机 rid 的话每次重发都是新事件。 */
+          rid: 'ai-' + String(sessionId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20) + '-' + x.item._id,
+          itemId: x.item._id,
+          projectId: x.item.projectId,
+          type: x.item.type,
+          result: x.result,
+          fsrsRating: rating,
+          responseTimeMs: clampInt(x.r.responseTimeMs, 0, 3600000, 0),
+          mode: 'chat',
+          sessionId: sessionId,
+          /* 事件自包含快照（schema v2）：FSRS 训练需要每张卡的历史序列，
+             而 items 上的 S/D 会被下一次复习覆盖，覆盖即永久丢失。 */
+          elapsed: elapsed,
+          ivl: g.intervalDays,
+          lastIvl: Number(x.item.lastIvl) || 0,
+          s: g.state.stability,
+          d: g.state.difficulty,
+          state: g.state.state,
+          reps: g.state.reps,
+          fsrs: g.state
+        }
+      };
+    });
+
+    /* —— 幂等：同一 (sessionId, 题目) 只记一次 ——
+       ★ 为什么必须有：AI 侧超时重发是常态（客户端重试、网关卡顿、模型自己重试一次）。
+         而答错记两次 = Again 连打两次 = S 掉两档，他看到的会是
+         「我明明答对了，怎么反而退步了」。这类错不会报错，只会让人怀疑算法。
+       ⚠️ 查重失败**不阻断**写入：宁可极偶发地多记一次，也不能因为查重这张表挂了
+          就让整批复习写不进去（丢事件比重复记严重得多）。 */
+    let dupNotes = [];
+    let keep = rows;
+    try {
+      const rids = rows.map(function (r) { return r.payload.rid; });
+      const had = await fetchAll(COLL_REVIEWS, function (qq) {
+        return qq.where({ rid: db.command.in(rids) });
+      }, 200);
+      if (had.length) {
+        const seen = Object.create(null);
+        had.forEach(function (e) { seen[e.rid] = 1; });
+        keep = [];
+        rows.forEach(function (r) {
+          if (seen[r.payload.rid]) {
+            dupNotes.push({ index: r.plan.index, skipped: '本次会话里已经记过这一条了（同一 sessionId + 同一题），不重复写' });
+          } else keep.push(r);
+        });
+      }
+    } catch (e) { /* 查重不可用就照常写 */ }
+
+    if (!keep.length) {
+      return { error: '这几条在本次会话里都已经记过了，没有重复写入', notes: notes.concat(dupNotes) };
+    }
+
+    const res = await commitReviews(keep.map(function (r) { return r.payload; }), now, day);
+
+    /* 建过题的项目要 bump itemsVersion，否则前端 IndexedDB 缓存不知道有新题 ——
+       表现是「AI 说建好了，网页上刷新也看不见」。失败不影响数据，只影响缓存时机。 */
+    const touched = Object.create(null);
+    keep.forEach(function (r) { if (r.plan.item.projectId) touched[r.plan.item.projectId] = 1; });
+    for (const pid of Object.keys(touched)) {
+      try { await bumpProjectVersion(pid); } catch (e) { /* 缓存标记失败不算业务失败 */ }
+    }
+
+    return {
+      written: res.written.length,
+      failed: res.errors.length,
+      errors: res.errors,
+      notes: notes.concat(dupNotes),
+      sessionId: sessionId,
+      /* 回执逐条给「下次什么时候再见」—— AI 拿它决定下轮要不要换个说法再试一次 */
+      reviews: keep.map(function (r) {
+        const x = r.plan, pl = r.payload;
+        return {
+          front: String(x.item.front || '').slice(0, 40),
+          result: x.result,
+          rating: learnFsrs.RATING_NAME[pl.fsrsRating] || '',
+          nextDue: (pl.fsrs && pl.fsrs.due) || '',
+          r: Math.round(learnFsrs.retrievabilityOf(
+            Object.assign({}, x.item, pl.fsrs || {}), at) * 100) / 100
+        };
+      })
+    };
   }
 
   /* =========================================================
@@ -2024,6 +2432,10 @@ module.exports = function (ctx) {
     dailyGet: dailyGet, dailyRebuild: dailyRebuild,
     goalsOps: goalsOps, weeklyOps: weeklyOps, exportAll: exportAll,
     healthGet: healthGet, mistakesGet: mistakesGet,
-    aiLearn: aiLearn
+    aiLearn: aiLearn,
+    /* ⚠️ 这两个**只给 mcp.js** 用，鉴权由 mcp.js 的 learnWriteAuth 完成，
+       它们自己**不验 HTTP token**。绝不要挂到 index.js 的路由表上 ——
+       那等于开了一个任何人可写的口子。 */
+    aiQueue: aiQueue, aiWrite: aiWrite
   };
 };

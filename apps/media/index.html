@@ -10,7 +10,7 @@
      必须把下面几处的 ?v= 一起改成新值（格式 YYYYMMDD+小写字母，如 20260928c → 20260928d），
      否则访客会吃到旧缓存，出现「新 HTML + 旧 CSS/JS」的错乱。
      注：data/*.json 无需版本参数，app.js 内已用 fetch(cache:'no-store') 免缓存。 -->
-<link rel="stylesheet" href="style.css?v=20261002a">
+<link rel="stylesheet" href="style.css?v=20261120f">
 </head>
 <body>
 
@@ -48,12 +48,29 @@
 
   <button class="tool-btn primary admin-only" id="btnAdd">➕ 添加</button>
   <button class="tool-btn admin-only" id="btnSubmit" title="把本机未提交的改动同步到云端" disabled><span class="btn-text">提交</span> ☁️</button>
+  <button class="tool-btn admin-only" id="btnAudit" title="扫描全库四类记录，自动挑出年份/主创/地区/标签/简介/链接任一为空的条目补全；每批最多 100 条，补完需先点☁️提交才会继续下一批；私密条目需先解锁">🔍 全库体检补全</button>
   <button class="tool-btn admin-only" id="btnExport" title="导出当前类型全量 JSON（私密条目只含密文）">💾 导出</button>
   <button class="tool-btn admin-only" id="btnImport" title="批量导入 JSON（按 id 判重追加）">📂 导入</button>
   <button class="tool-btn admin-only" id="btnReset" title="丢弃本机未提交改动，从云端重新拉取">🔄 重置</button>
   <button class="tool-btn admin-only" id="btnLock" title="退出管理并隐藏 🔒 仅自己可见条目">🔒 锁定</button>
   <input type="file" id="importFile" accept=".json" style="display:none">
   <button class="tool-btn" id="btnAdmin" title="管理模式开关"><span class="dot"></span><span class="btn-text">管理</span></button>
+</div>
+
+<!-- 批量操作条（仅管理模式、有勾选时显示） -->
+<div id="batchBar" style="display:none">
+  <span id="batchCount" class="batch-count">已选 0 条</span>
+  <span class="batch-sep"></span>
+  <span class="batch-label">改状态：</span>
+  <button class="tool-btn batch-status" type="button" data-status="wanted">💡 想看</button>
+  <button class="tool-btn batch-status" type="button" data-status="doing">▶️ 在看</button>
+  <button class="tool-btn batch-status" type="button" data-status="done">✅ 看过</button>
+  <span class="batch-sep"></span>
+  <button class="tool-btn" id="btnBatchPrivate" type="button" title="把选中的公开条目设为私密（需已解锁；已私密的会跳过，取消私密仍需在编辑里单独操作）">🔒 设为私密</button>
+  <span class="batch-sep"></span>
+  <button class="tool-btn" id="btnBatchAi" type="button" title="对选中的条目逐条调用 AI 补全年份/主创/地区/标签/简介/链接，只填空字段、不覆盖已有内容；私密条目需先解锁。补完存草稿，检查后再提交">🤖 补全资料</button>
+  <span class="grow"></span>
+  <button class="tool-btn" id="btnBatchClear" type="button" title="清空当前勾选">✕ 清空选择</button>
 </div>
 
 <!-- 统计条 -->
@@ -74,12 +91,12 @@
 <div id="footer-note">数据存于腾讯云开发（CloudBase）后端，按类型一条文档；云端不可达时自动回退读取本地快照 <code>source/media/data/*.json</code>。<br>维护流程：点「管理」→ 口令解锁 → 添加/编辑（改动先存本机草稿）→ 点「☁️ 提交」推送到云端，访客即刻可见。<br>🔒 仅自己可见的条目在浏览器里加密后才上传，云端只存密文，只有输入主人口令才能解开。</div>
 
 <!-- 第三方依赖：marked Markdown 解析 -->
-<script src="vendor/marked.js?v=20261002a"></script>
+<script src="vendor/marked.js?v=20261120f"></script>
 <!-- 图表库：统计 Tab 用，本地化不走 CDN -->
-<script src="vendor/echarts.min.js?v=20261002a"></script>
+<script src="vendor/echarts.min.js?v=20261120f"></script>
 <!-- 公共件：secrets.js 必须先于 auth.js（auth 依赖它做口令派生） -->
-<script src="../_lib/secrets.js?v=20261002a"></script>
-<script src="../_lib/auth.js?v=20261002a"></script>
-<script src="app.js?v=20261002a"></script>
+<script src="../_lib/secrets.js?v=20261120f"></script>
+<script src="../_lib/auth.js?v=20261120f"></script>
+<script src="app.js?v=20261207a"></script>
 </body>
 </html>

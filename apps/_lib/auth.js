@@ -13,7 +13,7 @@
  *     关掉标签页即失效。**绝不写 localStorage**。
  *
  * 后端路由见 cloudfunctions/api/index.js。
- * 用法：<script src="../js/lib/secrets.js?v=..."> 先于 auth.js 加载
+ * 用法：<script src="../_lib/secrets.js?v=..."> 先于 auth.js 加载
  * =========================================================
  */
 (function (root) {

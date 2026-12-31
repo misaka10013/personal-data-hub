@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#23221f">
+<meta name="format-detection" content="telephone=no">
+<title>思想集 · 用户</title>
+<!--
+  ============================================================
+  思想集（Thought Set）
+  ------------------------------------------------------------
+  一个管思想节点的地方：标题和摘要写在节点上，正文点进右侧面板写，
+  节点之间用六种关系连起来。
+
+  为什么是独立应用而不是单文件：
+     · 数据以后要能被 AI 读，格式就是契约，得单独有个 schema.js 管它
+     · 工程拆开之后改一处不会牵动全身，单文件改到第三版就没人敢动了
+
+  ⚠️ 部署：source/thoughts/** 已加进 _config.yml 的 skip_render，
+     整目录原样复制到 public/，不进 Hexo 渲染管线（否则 JS 里的模板记号会被
+     当成语法解析）。
+  ⚠️ 这是个私有页面，index.html 标了 noindex。数据只存在你自己的浏览器里，
+     不上任何服务器 —— 换设备靠右下角「更多」→ 导出 / 导入 JSON 搬运。
+
+  脚本加载顺序不能乱：schema -> store -> camera -> text -> markdown
+                      -> render -> minimap -> ui -> sidebar -> search -> io -> app
+  全部是普通 script（IIFE 挂 window.TS），不是 ES module ——
+  这样双击本地文件也能跑，不会被 file:// 的 CORS 拦死。
+  ============================================================
+-->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='9' r='4.2' fill='%23e0553f'/%3E%3Ccircle cx='8' cy='23' r='3.4' fill='%23e0553f' opacity='.75'/%3E%3Ccircle cx='24' cy='23' r='3.4' fill='%23e0553f' opacity='.75'/%3E%3Cpath d='M14.2 12.6 9.4 19.8M17.8 12.6l4.8 7.2M11.4 23h9.2' stroke='%23e0553f' stroke-width='1.6' fill='none' opacity='.55' stroke-linecap='round'/%3E%3C/svg%3E">
+
+<link rel="stylesheet" href="css/tokens.css?v=9">
+<link rel="stylesheet" href="css/app.css?v=9">
+<link rel="stylesheet" href="css/overlay.css?v=9">
+</head>
+<body>
+
+<!-- ============ 顶栏 ============ -->
+<div class="bar">
+  <div class="brand"><span class="dot"></span><span class="word">思想集</span></div>
+
+  <button class="tbtn" id="btnAdd" title="新建思想（N）">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    <span class="lbl">新建</span>
+  </button>
+
+  <div class="searchbox" id="searchBox">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="search" type="search" placeholder="搜标题 / 摘要 / 正文" autocomplete="off" spellcheck="false">
+    <button class="clear" id="searchClear" title="清空">×</button>
+  </div>
+
+  <button class="tbtn" id="btnFilter" title="筛选（F）">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z"/></svg>
+    <span class="lbl">筛选</span>
+  </button>
+
+  <button class="tbtn" id="btnTopics" title="按主题跳转">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h6M4 12h6M4 18h6"/><circle cx="17" cy="6" r="2.4"/><circle cx="17" cy="12" r="2.4"/><circle cx="17" cy="18" r="2.4"/></svg>
+    <span class="lbl">主题</span>
+  </button>
+
+  <button class="tbtn" id="btnUndo" title="撤销（Ctrl+Z）">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+  </button>
+  <button class="tbtn" id="btnRedo" title="重做（Ctrl+Shift+Z）">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+  </button>
+
+  <div class="spacer"></div>
+
+  <div class="counter" id="counter"></div>
+
+  <!-- 提交按钮（2026-12-05 改手动提交后加）：
+       面板底部那条状态只在打开面板时看得见，关了面板就没人提醒「还有东西没上云」。
+       这里常驻一个，有未提交改动时变黄 + 右上角挂数字。 -->
+  <button class="tbtn syncbtn" id="btnSync" title="把本地改动提交到云端">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+    <span class="lbl">提交</span>
+    <span class="syncbadge" id="syncBadge"></span>
+  </button>
+
+  <button class="tbtn" id="btnMore" title="更多">
+    <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
+  </button>
+
+  <a class="tbtn backblog" href="/" title="回到博客">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    <span class="lbl">博客</span>
+  </a>
+</div>
+
+<!-- ============ 筛选条 ============
+     它是 .stage 的兄弟节点而不是浮层：浮层会盖住画布最上面一条，
+     而筛选态你恰恰要看清全屏。多这一行 40px 由 stage 让出来。 -->
+<div class="filterbar" id="filterbar" style="display:none">
+  <div class="fbrow" id="filterRow"></div>
+  <div class="fbend">
+    <span class="fcount" id="filterCount"></span>
+    <button class="fbtn" id="filterPick" disabled>选中这 N 条</button>
+    <button class="fbtn ghost" id="filterClear">清除</button>
+    <button class="fbtn ghost" id="filterAudit">体检</button>
+  </div>
+</div>
+
+<!-- ============ 主题跳转浮层 ============ -->
+<div class="topic-panel" id="topicPanel" style="display:none">
+  <div class="tp-head">按主题跳过去</div>
+  <div class="tp-list" id="topicList"></div>
+</div>
+
+<!-- ============ 画布 ============ -->
+<div class="stage">
+  <canvas id="canvas"></canvas>
+
+  <!-- 空状态 -->
+  <div class="empty-state" id="emptyState" style="display:none">
+    <div class="es-inner">
+      <div class="es-title">这里还是空的</div>
+      <div class="es-desc">双击空白处就能写第一条。或者先看看示例长什么样。</div>
+      <div class="es-acts">
+        <button class="btn primary" id="emptySeed">从文件导入</button>
+        <button class="btn" id="emptyAdd">写第一条</button>
+        <button class="btn ghost" id="emptyDemo">看示例</button>
+        <button class="btn ghost" id="emptyImport">导入备份</button>
+      </div>
+      <div class="es-hint">
+        「从文件导入」读你自己的导出 JSON，只往空库加，不覆盖已有数据；导入完会推回云端。
+      </div>
+      <div class="es-hint">
+        <kbd>N</kbd> 新建　<kbd>双击</kbd> 编辑标题　<kbd>拖圆点</kbd> 连线　<kbd>0</kbd> 适应视图
+      </div>
+    </div>
+  </div>
+
+  <!-- 右下角 -->
+  <div class="corner">
+    <div class="zoomcl">
+      <button id="zout" title="缩小">−</button>
+      <div class="zval" id="zval" title="点一下回到 100%">100%</div>
+      <button id="zin" title="放大">+</button>
+      <button id="zfit" title="适应视图（0）">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg>
+      </button>
+    </div>
+    <div class="minimap" id="minimap"><canvas id="minimapCanvas"></canvas></div>
+  </div>
+</div>
+
+<!-- ============ 右侧详情面板 ============ -->
+<aside class="panel" id="panel">
+  <div class="grip" id="panelGrip" title="拖动改宽度"></div>
+
+  <div class="panel-head">
+    <span class="status-dot" id="pStatusDot"></span>
+    <div class="grow"></div>
+    <button class="pbtn" id="pRestore" title="从回收站恢复" style="display:none">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+    </button>
+    <button class="pbtn" id="pLink" title="连线到另一条思想">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>
+    </button>
+    <button class="pbtn" id="pDelete" title="移到回收站">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
+    </button>
+    <button class="pbtn" id="pClose" title="关闭（Esc）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+
+  <div class="panel-body" id="pBody">
+    <div class="field title">
+      <input type="text" id="pTitle" placeholder="一句话说清这条想法" spellcheck="false">
+    </div>
+
+    <div class="field summary">
+      <label>摘要 <span class="hint">显示在节点上，一句话</span></label>
+      <textarea id="pSummary" rows="2" placeholder="它到底在说什么" spellcheck="false"></textarea>
+    </div>
+
+    <div class="field">
+      <label>状态 <span class="hint">存疑=琥珀竖条，已弃=压暗</span></label>
+      <div class="seg" id="pStatusSeg"></div>
+    </div>
+
+    <div class="meta-row" id="pMeta"></div>
+    <div class="origin-row" id="pOrigin" style="display:none"></div>
+
+    <div class="field content">
+      <div class="tabs" id="pContentTabs">
+        <button data-tab="edit" class="on">正文</button>
+        <button data-tab="preview">预览</button>
+      </div>
+      <div id="pContentEdit">
+        <textarea id="pContent" rows="10" placeholder="支持 Markdown：## 标题、**粗体**、- 列表、&gt; 引用、`代码`" spellcheck="false"></textarea>
+      </div>
+      <div class="md" id="pContentPreview" style="display:none"></div>
+    </div>
+
+    <div class="field" id="pRelField">
+      <label>关联 <span class="hint" id="pRelCount"></span></label>
+      <div class="rellist" id="pRelList"></div>
+    </div>
+
+    <div class="field" id="pRevField">
+      <label>修改记录 <span class="hint">最近 5 次</span></label>
+      <div class="revlist" id="pRevList"></div>
+    </div>
+  </div>
+
+  <div class="panel-foot">
+    <span class="sync-state" id="pSyncState" title="最近一次提交到云端的时间">本地</span>
+    <button class="btn ghost sync-main" id="pSyncBtn" title="把本地改动提交到云端">提交</button>
+    <button class="btn ghost grow" id="pCopyOne" title="导出这一条 Markdown">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M12 4v10"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+      <span class="lbl">导出 Markdown</span>
+    </button>
+  </div>
+</aside>
+
+<!-- ============ 浮层 ============ -->
+<textarea class="inline-edit" id="inlineEdit" rows="1" spellcheck="false"></textarea>
+<div class="floatbar" id="floatbar"></div>
+<div class="multibar" id="multibar"></div>
+<div class="relpick" id="relpick"></div>
+<div class="searchdrop" id="searchDrop"></div>
+
+<!-- ============ 连线面板：搜标题直接连 ============
+     拖圆点那条路在目标不在屏幕上时走不通（310 条就是这个规模）。
+     补一条：输几个字 → 回车 → 连上。面板里的「依据 +」也走这里。 -->
+<div class="qlink" id="qlink">
+  <div class="ql-head">
+    <span id="qTitle">连到</span>
+    <button class="pbtn" id="qClose" title="关闭（Esc）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="ql-types" id="qTypes"></div>
+  <button class="qdir" id="qDir">对方 支撑 这条 ⇄</button>
+  <input class="ql-input" id="qInput" placeholder="输标题或摘要里的词，回车选第一条" autocomplete="off" spellcheck="false">
+  <div class="ql-list" id="qList"></div>
+  <div class="ql-foot">
+    <button class="ql-alt" id="qCanvas">或直接在画布上点目标</button>
+  </div>
+</div>
+
+<!-- ============ 进门遮罩（2026-12-04） ============
+     云端是唯一真相：没拿到云端的数据之前，什么都不显示。
+     没登录 → 请输入主密码；连不上 → 说清楚并给重试。 -->
+<div class="gate" id="gate">
+  <div class="gate-in">
+    <div class="gate-title" id="gateTitle">思想集</div>
+    <div class="gate-msg" id="gateMsg">正在从云端取数据…</div>
+    <div class="gate-acts" id="gateActs"></div>
+  </div>
+</div>
+
+<!-- ============ 体检清单 ============ -->
+<div class="sheet" id="auditSheet">
+  <div class="sheet-in">
+    <div class="sheet-head">
+      <b>体检</b>
+      <span id="auditSub"></span>
+      <button class="pbtn" data-close title="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="auditList"></div>
+    <div class="sheet-foot">点一条 = 把它们筛出来并选中，接着就能批量改状态或补依据。检查只读，不改你的数据。</div>
+  </div>
+</div>
+
+<!-- ============ 更正申请（2026-12-04） ============ -->
+<div class="sheet" id="amendSheet">
+  <div class="sheet-in">
+    <div class="sheet-head">
+      <b>更正申请</b>
+      <span id="amendSub"></span>
+      <button class="pbtn" data-close title="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="amendList"></div>
+    <div class="sheet-foot">AI 发现关系挂错了不能自己改，只能提申请。采纳 = 云端真的改，忽略 = 不动。这两个动作都会写回云端。</div>
+  </div>
+</div>
+
+<div class="helpcard" id="helpcard">
+  <div class="hc">
+    <h3>快捷键</h3>
+    <div class="row"><span>新建一条</span><kbd>N</kbd></div>
+    <div class="row"><span>在光标处新建</span><kbd>双击空白</kbd></div>
+    <div class="row"><span>编辑标题</span><kbd>Enter</kbd></div>
+    <div class="row"><span>打开详情</span><kbd>D</kbd></div>
+    <div class="row"><span>给这条补依据（搜标题直接连）</span><kbd>L</kbd></div>
+    <div class="row"><span>连线（选中后拖边上的圆点）</span><kbd>拖圆点</kbd></div>
+    <div class="row"><span>筛选</span><kbd>F</kbd></div>
+    <div class="row"><span>框选多条</span><kbd>Shift 拖空白</kbd></div>
+    <div class="row"><span>加选 / 减选</span><kbd>Shift 点节点</kbd></div>
+    <div class="row"><span>全选</span><kbd>Ctrl A</kbd></div>
+    <div class="row"><span>删除选中</span><kbd>Delete</kbd></div>
+    <div class="row"><span>搜索</span><kbd>Ctrl F</kbd></div>
+    <div class="row"><span>撤销 / 重做</span><kbd>Ctrl Z / Ctrl ⇧ Z</kbd></div>
+    <div class="row"><span>缩放</span><kbd>+ / −</kbd></div>
+    <div class="row"><span>适应视图</span><kbd>0</kbd></div>
+    <div class="row"><span>平移画布</span><kbd>拖空白 / 空格拖</kbd></div>
+    <div class="row"><span>导出完整 JSON</span><kbd>Ctrl S</kbd></div>
+    <div class="acts">
+      <button class="btn" data-close>知道了</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/schema.js?v=21"></script>
+<script src="js/store.js?v=21"></script>
+<script src="js/camera.js?v=21"></script>
+<script src="js/text.js?v=21"></script>
+<script src="js/markdown.js?v=21"></script>
+<script src="js/render.js?v=21"></script>
+<script src="js/minimap.js?v=21"></script>
+<script src="js/ui.js?v=21"></script>
+<script src="js/sidebar.js?v=21"></script>
+<script src="js/search.js?v=21"></script>
+<script src="js/io.js?v=21"></script>
+<script src="js/cloud.js?v=21"></script>
+<script src="js/app.js?v=21"></script>
+</body>
+</html>

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-page-node-id="YRETCDUkalcHCsZ2MfpfDC">
+<head data-page-node-id="mnlJYeNou3NvLxOEvMKMP2">
+<meta charset="UTF-8" data-page-node-id="Zuo2Om9SVs1q0BQ2UPkwdG">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" data-page-node-id="nnb5u3qPhjFfaFlC0JrFEO">
+<meta name="robots" content="noindex,nofollow" data-page-node-id="gBSruHsJ1HHkfwKndYmmj2">
+<title>我的足迹地图</title>
+<link rel="stylesheet" href="style.css?v=20260929a" data-page-node-id="EBvIiJszppT2QeJWbfz3FD">
+</head>
+<body data-page-node-id="iHaFP67Ze257pNw172iH39">
+
+<!-- 私密点位解锁弹窗（v15）：点击右上角锁按钮弹出，验证通过才显示私密点位 -->
+<div id="lockScreen" class="hide" data-page-node-id="WYUCbi6sMes4cg7NjbtLQy">
+  <div class="lock-box" id="lockBox" data-page-node-id="z2einlbXJCXlSOHkiCz7uy">
+    <button class="lock-close" id="lockClose" type="button" title="关闭">✕</button>
+    <div class="lock-icon" data-page-node-id="To74iaj35Ml3FaiXVFtio5">🔒</div>
+    <div class="lock-title" data-page-node-id="W8xoOQfhAjF9lC9TKUX37C">私密点位</div>
+    <div class="lock-hint" data-page-node-id="RK76MvCuZXnm4VTwnx9vgG">输入密码后显示全部私密点位</div>
+    <div class="lock-row" data-page-node-id="1ozXmIOt63kaAtfOIDqtS6">
+      <input type="password" id="lockPwd" placeholder="私密点位密码" autocomplete="off" spellcheck="false" data-page-node-id="tpRH4aXqkxGpo3NMmt1RHS">
+      <button id="lockBtn" type="button" data-page-node-id="OxRhDWPhPWDN8VSeR3xqXM">解锁</button>
+    </div>
+    <div class="lock-msg" id="lockMsg" data-page-node-id="bjA08ZnsUEI6NP2mvaKl9w"></div>
+  </div>
+</div>
+
+<!-- 顶部工具栏 -->
+<div id="toolbar" data-page-node-id="VCUXEYtWPiWymvQArWH3I5">
+  <!-- 返回博客主站：本页由博客跳入，左上角提供返回入口。
+       目标为站点根（相对路径，本地 hexo s 与线上均可用）；
+       若博客部署在子目录，把 href 改成对应路径即可 -->
+  <a id="backLink" href="../" title="返回博客主站"><span class="back-arrow">←</span><span class="btn-text">返回博客</span></a>
+  <span class="tool-sep"></span>
+
+  <span class="brand" id="brandTitle" data-page-node-id="180xCEfrtnG2TGVHOCVpDi">📍 足迹地图</span>
+
+  <select class="tool-select" id="layerSelect" title="选择底图" data-page-node-id="vkAzZteFw08mAjigOM1zPH">
+    <option value="normal" data-page-node-id="eKutyryngLjKLP3Q4hPIJ0">🗺️ 标准地图</option>
+    <option value="satellite" data-page-node-id="7gSHCTBnp0I7sst2ODMZVZ">🛰️ 卫星地图</option>
+    <option value="osm" data-page-node-id="BIYjS34xPMmKc3KUsmAKoI">🌍 OSM</option>
+    <option value="carto" data-page-node-id="GRvQRPRCLSdpihvViiG7dM">🗺️ Carto 浅色</option>
+    <option value="esri" data-page-node-id="na2VatUah2PfLEHnjOmni3">🛰️ Esri 卫星</option>
+    <option value="tianditu" data-page-node-id="RmUOpDBCgae8z83X5lJTuX">🛰️ 天地图卫星</option>
+  </select>
+  <button class="tool-btn" id="btnRoute" title="路线模式" data-page-node-id="JRTCF3xWQI0gKuEQiKuCsJ">📍 <span class="btn-text" data-page-node-id="mVgsQtQjH6Jaqss4mT79YP">路线</span></button>
+  <!-- 轨迹图层：只在解锁后显示（app.js 的 updateTrackBtn 控制）；数据仅登录态可请求 -->
+  <button class="tool-btn" id="btnTracks" title="我的轨迹图层（需先解锁）" style="display:none">🛣 <span class="btn-text">轨迹</span></button>
+  <!-- 调位置开关：只在解锁后显示（app.js 的 updateEditPosBtn 控制）；打开后才允许拖动点位 -->
+  <button class="tool-btn" id="btnEditPos" title="开启后可拖动点位调整位置（默认关闭，防误拖）" style="display:none">✏️ <span class="btn-text">调位置</span></button>
+  <button class="tool-btn" id="btnExpandAll" title="展开全部弹窗" data-page-node-id="DY6O8MqBMelaJpLVrRGama">🔽 <span class="btn-text" data-page-node-id="wkJ4J7yec2z6AzmJYwziOI">展开</span></button>
+  <button class="tool-btn" id="btnCloseAll" title="关闭全部弹窗" data-page-node-id="27niwzN7jn1GYslWkHQwIv">🔼 <span class="btn-text" data-page-node-id="WHbgWWAoToMd6Up8mdCslj">关闭</span></button>
+  <button class="tool-btn" id="btnFilter" title="分组筛选" data-page-node-id="qr06TyQpEiqklbHFMX7Xia">🏷️ <span class="btn-text" data-page-node-id="CAhio9PH9xGS2CjJyewSzw">分组</span> <span class="badge" id="filterBadge" style="display:none" data-page-node-id="pTGMr4TAiadrPuY14v4SA7"></span></button>
+
+  <div class="tool-sep" data-page-node-id="zp5zHcgTKqFlQ3Z3kPerPj"></div>
+
+  <div id="searchWrap" data-page-node-id="kKPw7yRAIYwGeIbufsG92j">
+    <input type="text" id="searchInput" placeholder="🔍 搜索地点名称..." autocomplete="off" data-page-node-id="tjw8o3dv1hqTpzdAVOePOZ">
+    <div id="searchResults" data-page-node-id="sOLlIC4a4zkkKJAMrvS6tm"></div>
+  </div>
+
+  <div class="tool-sep" data-page-node-id="HJBhmOEuSIHEQWo0t1nEQF"></div>
+
+  <button class="tool-btn" id="btnExport" title="导出 JSON" data-page-node-id="p0f3VTcTvm246CWuKB4Pqm">💾 <span class="btn-text" data-page-node-id="XXPwNl49dRdrO4cG8eWay8">导出</span></button>
+  <button class="tool-btn" id="btnImport" title="导入 JSON" data-page-node-id="cMzIqv3BfNIfSE0p38QKSR">📂 <span class="btn-text" data-page-node-id="62Tz7QSmlS11ienEuwdki5">导入</span></button>
+  <button class="tool-btn" id="btnReset" title="丢弃本机未提交的改动，并从云端重新拉取" data-page-node-id="9XUDRfyyQqpVv5beRkgFch">🔄 <span class="btn-text" data-page-node-id="reiCWAKJJtMkmpvNZjECJ2">重置</span></button>
+  <button class="tool-btn" id="btnLock" title="显示/隐藏私密点位（点击解锁）">🔒 <span class="btn-text">私密</span></button>
+  <!-- 提交到云端：只在解锁后显示（app.js 的 updateSubmitBtn 控制），访客看不到此入口 -->
+  <button class="tool-btn" id="btnSubmit" title="把本机改动提交到云端" style="display:none">☁️ <span class="btn-text">提交</span> <span class="badge" style="display:none">0</span></button>
+  <input type="file" id="importFile" accept=".json" style="display:none" data-page-node-id="JWklbGJZUhrfvGXUAcRDiC">
+</div>
+
+<!-- 分组筛选面板 -->
+<div id="filterPanel" data-page-node-id="VCgTfWy5QzN68aYls2JAmL">
+  <div class="f-title" data-page-node-id="HeSFEvwJexxwPwFlnGuQ90">分组筛选（点击切换显示）</div>
+  <div id="filterList" data-page-node-id="GURzxhDMoRR6sEcNnhHzeD"></div>
+  <div class="f-sep" data-page-node-id="1iSUN9lE2Fo3EphNCCoAFk"></div>
+  <div class="f-time-title" data-page-node-id="IQBZ8OSsRPMywN25BAWK0G">时间区间筛选</div>
+  <label class="f-time-enable" data-page-node-id="AAItJTeMMgDBhUBfzgWDl9"><input type="checkbox" id="timeEnable" data-page-node-id="7FsDt6BaLJGS5Kb4u1APnA"> 按时间区间筛选轨迹与点位</label>
+  <div class="f-time-presets" data-page-node-id="QWgerLb6OO4VaIUk8VXK1b">
+    <button type="button" class="time-preset" data-preset="all" data-page-node-id="sreaaGpvLPYHLRHd0wyDu5">全部</button>
+    <button type="button" class="time-preset" data-preset="year" data-page-node-id="oPUD0a9hkuzmXeW1buCNgd">近1年</button>
+    <button type="button" class="time-preset" data-preset="3year" data-page-node-id="8AViGw4PkLBpriOTGB0PGc">近3年</button>
+    <button type="button" class="time-preset" data-preset="custom" data-page-node-id="YvjRaOSLQ7pHqYUXbn59UH">自定义</button>
+  </div>
+  <div class="f-time-range" id="timeRange" style="display:none" data-page-node-id="Mkh0CBPdjKR4hjFlAV4HMU">
+    <label class="f-time-label" data-page-node-id="PkL0WW4JaGPKnuPWD4yMot">开始<input type="datetime-local" id="timeStart" data-page-node-id="ZjgWwDJaQzBNhIpCmN2Kqp"></label>
+    <label class="f-time-label" data-page-node-id="HGpyCZKoCi7TwKG1OJ0vvP">结束<input type="datetime-local" id="timeEnd" data-page-node-id="u3N8KWKeR7ZuOZWNDnbE05"></label>
+    <div class="f-time-hint" data-page-node-id="UaHvTdn10pZCt1oOsDVHF4">选开始时间后，结束默认自动 +1 年；可手动修改结束。</div>
+  </div>
+</div>
+
+<!-- 通知条容器 -->
+<div id="notices" data-page-node-id="lRexW8DjJ2wNZNKHRc6hoN"></div>
+
+<!-- 添加/编辑表单模态框 -->
+<div id="formModal" data-page-node-id="wStDLuH8lHBdemyYqFjV2X">
+  <div id="formCard" data-page-node-id="saYjUIC9516Md8NNvaxg55">
+    <div class="f-header" data-page-node-id="tvBJIhhrqsEJOsmlfy7HvX">
+      <span id="formTitle" data-page-node-id="9NAHw5Zw3X4QniapuQuiEK">📍 添加地点</span>
+      <button class="close" id="formClose" data-page-node-id="uUzio47yBqFiZVp9n7k5fc">✕</button>
+    </div>
+    <div class="f-body" data-page-node-id="o9iJbVzXjsqKM8Uwqped65">
+      <div class="form-row" data-page-node-id="bxGMxJ2bOWH8Ey3qjw7x3l">
+        <label data-page-node-id="dFYw0ZPEiXg8Olx0cMK7QU">地点名称 <span class="req" data-page-node-id="rEnBJoCDVjYEiU8BqU3VE6">*</span></label>
+        <input type="text" id="fName" placeholder="如：成都春熙路" data-page-node-id="e1PQTONWkTk1FKm0gaYI95">
+      </div>
+      <div class="form-row" data-page-node-id="b6kHUlUfTKOQ2x0Jff5wHZ">
+        <label data-page-node-id="DcGQjuK1sdyy8kX9EitKO1">分类 <span class="req" data-page-node-id="dEB5kL94w6CACA6q5IEF6C">*</span></label>
+        <div class="cat-radios" id="fCats" data-page-node-id="Riqpt25bE3Ah7oljF8XoZu"></div>
+      </div>
+      <div class="form-row" data-page-node-id="nOc4bAlERKTJsNjMwmaxei">
+        <label data-page-node-id="ykn7xl7GGMKYXsfnr7xvoA">图标 URL</label>
+        <input type="url" id="fIconUrl" placeholder="留空则使用分类默认图标" data-page-node-id="VfnBz0PUfmJRBrkBDbgQqg">
+      </div>
+      <div class="form-row" id="fVisitedRow" style="display:none" data-page-node-id="E4CZUa1KdY1D1u77brr6or">
+        <label class="check-row" style="display:flex; align-items:center; gap:8px; font-size:14px; cursor:pointer; margin:0;" data-page-node-id="UwUQN4CFoPzLp6XbFEZSNV">
+          <input type="checkbox" id="fVisited" data-page-node-id="vQhgsGZsIscorFJsRTOwqp"><span id="fVisitedText"> 已去过</span>
+        </label>
+      </div>
+      <div class="form-row">
+        <label class="check-row" style="display:flex; align-items:center; gap:8px; font-size:14px; cursor:pointer; margin:0;">
+          <input type="checkbox" id="fPrivate"> 🔒 私密点位（默认不显示，需解锁后查看）
+        </label>
+      </div>
+      <div class="form-row" id="fTimeRow" style="display:none" data-page-node-id="ak35FdmLnms7CoPYtVAZRm">
+        <label data-page-node-id="hzw077m939eRl3Oco3Atga">地点时间</label>
+        <input type="datetime-local" id="fTime" disabled data-page-node-id="2AuQ8h89DB5efAoqbDINPD">
+        <div class="hint" data-page-node-id="2FcFB3n23z2RttubeMaRFA">仅当"已去过"勾选时可编辑</div>
+      </div>
+      <div class="form-row" data-page-node-id="z4fZE86xW05YDDayRDEasP">
+        <label data-page-node-id="7k7BKnc3fJGOyRFQoy6fuC">内容（Markdown）</label>
+        <textarea id="fContent" placeholder="支持 Markdown 语法，如图片：![描述](https://图床地址/图片.jpg)"></textarea>
+      </div>
+      <div id="mdPreview" data-page-node-id="c9gXuyTODqGj93EchbjV2r"></div>
+    </div>
+    <div class="f-footer" data-page-node-id="HjpmnBVKTEqAnMHV5VDopK">
+      <button class="btn btn-default" id="fPreview" data-page-node-id="56BW37gBJUM7za0YAiCwtn">👁️ 预览</button>
+      <button class="btn btn-default" id="fCancel" data-page-node-id="BtkBCrlly4Z29kOza9vLj0">取消</button>
+      <button class="btn btn-primary" id="fSave" data-page-node-id="JdLCtKAMhKPvdNpdlc1G4B">💾 保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 地图容器 -->
+<div id="map" data-page-node-id="kPlt7Aqm6S5aeK3BDMmg5N"></div>
+
+<!-- 底部信息栏 -->
+<div id="statusbar" data-page-node-id="P4AqtMTY6zzpRYNaq6YKbw">
+  <span id="statCoord" data-page-node-id="7UyeTjXGIa7GmsW48FTnji">—</span>
+  <span id="statZoom" data-page-node-id="nLLfrICL8VPLu5gGOGB3wF">缩放: —</span>
+</div>
+
+<!-- 第三方依赖（vendor）：Leaflet 地图引擎 + marked Markdown 解析，先于业务脚本加载
+     公共件（js/lib）：secrets.js 加密件 + auth.js 鉴权件 —— 与媒体库共用同一套（同一主密码）
+     ?v= 为缓存失效版本号：每次改动 app.js / style.css / vendor 后需同步更新此版本号 -->
+<script src="vendor/leaflet.js?v=20260929a"></script>
+<script src="vendor/marked.js?v=20260929a"></script>
+<script src="../_lib/secrets.js?v=20260929a"></script>
+<script src="../_lib/auth.js?v=20260929a"></script>
+<script src="app.js?v=20261230a"></script>
+</body>
+</html>

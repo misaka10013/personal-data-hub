@@ -120,6 +120,18 @@
   CLOUD = await loadPeople(false);
   var PD = CLOUD.items;
 
+  /* ---- 三次元 / 二次元 双面切换（2026-12-31）----
+     二次元角色在条目里带 kind:"acg"；缺省 kind = 三次元（老数据零迁移）。
+     SIDE 记在 localStorage（切面不动 URL —— hash 是详情深链 #p2 / #a2 的地盘）。 */
+  var SIDE = 'real';
+  try{ if(localStorage.getItem('peopleSide')==='acg') SIDE='acg'; }catch(e){}
+  function isAcg(p){ return !!(p && p.kind==='acg'); }
+  function sideOf(p){ return isAcg(p) ? 'acg' : 'real'; }
+  function sideItems(){ var acg = SIDE==='acg'; return PD.filter(function(p){ return (sideOf(p)==='acg')===acg; }); }
+  function L(realWord, acgWord){ return SIDE==='acg' ? acgWord : realWord; }
+  /* 评分 → 层级：与导入脚本（_tools/_people-preview/_build-acg-import.cjs）同一套映射 */
+  function tierOfScore(n){ n=Number(n); if(n===5) return 'S'; if(n===4) return 'A'; if(n===3) return 'B'; return 'watch'; }
+
   /* ---- 写真灯的 viewer 状态 ---- */
   var CAP_TOL = 1.02;        // 显示宽超过像素宽这个比例就封顶（再放只是拉虚）
   var viewer = null;         // 每次都重建，别跨人物复用
@@ -409,6 +421,10 @@
   }
   var TAG=['笑起来的样子很像夏天','第一次在电影里注意到她','唱歌时的声音很有辨识度',
     '老片子里的常客','从配角一路看过来','演技很有层次','写真集拍得很好看','童年记忆里的面孔'];
+  /* 二次元面的占位简介池（原来那池是写给真人的：「老片子里的常客」放角色身上很怪） */
+  var TAG_ACG=['补番时最舍不得快进的那几集','第一眼就记住了','是那种会反复喜欢上的类型',
+    '名场面看几遍都不腻','一提起这部作品就会先想到这个角色','手机里还留着这张图',
+    '多年之后依然记得的那个瞬间','看完了还在想后续'];
   /* ⚠️ tagline 是**前端按 id 哈希编出来的占位文案**，云端 74 条一条都没有。
      打 _taglineAuto 标记，编辑面板回填时才能区分「真值」与「编的」——
      否则用户一进面板就带着假文案、一保存就把它写进库里永固化了。
@@ -421,7 +437,7 @@
      → 在搜索框里输入 undefined 会**命中所有人**。 */
   function ensureTaglines(list){
     (list||PD).forEach(function(p){
-      if(!p.tagline){ p.tagline=TAG[seed(p.id)%TAG.length]; p._taglineAuto=true; }
+      if(!p.tagline){ var pool=isAcg(p)?TAG_ACG:TAG; p.tagline=pool[seed(p.id)%pool.length]; p._taglineAuto=true; }
     });
   }
   ensureTaglines(PD);
@@ -499,101 +515,22 @@
      实测 216 张里 ≥1100px 的只有 32 张，够撑 8 张轮播；不够时逐级降到 900/720。 */
   var BIGW = 1100;
   function heroW(p){ return bestW(p); }   // 该人物最宽那张的源图宽度
-  /* ⚠️ 首屏是「公开展示窗口」，私密人物必须排除 —— 不能让访客从轮播里看出「还有这么个人」 */
-  function poolAt(minW){
-    return PD.filter(function(p){ return !p._priv; }).filter(hasPub)
+  /* ⚠️ 首屏是「公开展示窗口」，私密人物必须排除 —— 不能让访客从轮播里看出「还有这么个人」
+     2026-12-31：轮播池 / 随机窗改成「按当前一面重建」（buildHero / buildRoll），切三次元↔二次元时整块重来 */
+  function poolAt(minW, src){
+    return src.filter(function(p){ return !p._priv; }).filter(hasPub)
              .filter(function(p){ return heroW(p) >= minW; })
              .sort(function(a,b){ return fame(a)-fame(b); });
   }
-  var pool = poolAt(BIGW);
-  [900, 720, 520, 0].some(function(w){
-    if(pool.length >= 6) return true;
-    pool = poolAt(w);
-    return pool.length >= 6;
-  });
-  if(pool.length<6) pool=PD.slice().sort(function(a,b){ return fame(a)-fame(b); });
-  var N=Math.min(8,pool.length);
-
-  /* ============ 首屏 ①：大图轮播 ============ */
+  var pool=[], N=0, CUR=0, hTimer=null, slides=[], thumbs=[];
   var hmain=document.getElementById('hmain');
   var hdots=document.getElementById('hdots');
   var hrail=document.getElementById('hrail');
-  var CUR=0,hTimer=null,slides=[],thumbs=[];
   var RAILN=3;   // 缩略轨可见张数（当前±1）。必须在 syncRail 首次调用前赋值
-
-  for(var i=0;i<N;i++){
-    (function(idx){
-      var p=pool[idx];
-      // 主图（只有第 0 张立即取图，其余留空，切入时才加载 —— 规避万象并发限流）
-      var sl=document.createElement('div'); sl.className='sl'+(idx===0?' on':'');
-      if(hasPub(p)){
-        var im=document.createElement('img');
-        im.alt=p.name; im.dataset.img = (bestPic(p)||{}).url || '';
-        if(idx===0){ im.loading='eager'; setSrc(im, im.dataset.img); }
-        sl.appendChild(im);
-      } else {
-        var bg=document.createElement('div');
-        bg.style.cssText='width:100%;height:100%;background:'+fbBg(p);
-        sl.appendChild(bg);
-      }
-      var gv=document.createElement('div'); gv.className='gv'; sl.appendChild(gv);
-      // 文字直接压在图上（无白框）
-      var cpt=document.createElement('div'); cpt.className='cpt';
-      var kk=document.createElement('span'); kk.className='k';
-      kk.textContent=tierShort(p.tier)+' · '+regionOf(p);
-      var h3=document.createElement('h3'); h3.textContent=p.name;
-      var en=document.createElement('div'); en.className='en';
-      en.textContent=(p.birth||'').slice(0,4)+' · '+(p.tags||[]).slice(0,3).join(' / ');
-      var tg=document.createElement('div'); tg.className='tg';
-      (p.tags||[]).slice(0,3).forEach(function(t){
-        var s=document.createElement('span'); s.textContent=t; tg.appendChild(s);
-      });
-      var go=document.createElement('div'); go.className='go'; go.textContent='查看写真与记录 →';
-      cpt.appendChild(kk); cpt.appendChild(h3); cpt.appendChild(en);
-      cpt.appendChild(tg); cpt.appendChild(go);
-      sl.appendChild(cpt);
-      sl.addEventListener('click',function(){ openDetail(p, true, true); });
-      hmain.insertBefore(sl,hmain.firstChild);
-      slides.push(sl);
-
-      // 右侧缩略轨（滑动窗口，只在 syncRail 里渲染）
-      var rt=document.createElement('div'); rt.className='rt';
-      thumbs.push(rt);
-      rt.addEventListener('click',function(e){ e.stopPropagation(); goTo(idx,true); });
-
-      // 圆点
-      var dot=document.createElement('i'); if(idx===0) dot.className='on';
-      dot.addEventListener('click',function(e){ e.stopPropagation(); goTo(idx,true); });
-      hdots.appendChild(dot);
-    })(i);
-  }
-  // 修正顺序：上面用 insertBefore 会倒序，这里重新按 idx 排序 DOM
-  slides.slice().reverse().forEach(function(s){ hmain.insertBefore(s,hmain.firstChild); });
-  slides=[].slice.call(hmain.querySelectorAll('.sl'));
-
-  document.getElementById('hTotal').textContent=N;
-  document.getElementById('hPool').textContent=pool.length;
-  syncRail(CUR);   // 首屏也要渲染缩略轨（3 张滑动窗口）
-
-  /* 让缩略轨高度严格等于主图高度（CSS 的 height:100% 在 grid 里不稳） */
-  function syncH(){
-    if(window.innerWidth < 760){ hrail.style.height=''; return; }
-    hrail.style.height = hmain.offsetHeight + 'px';
-  }
-  syncH();
-  window.addEventListener('resize', function(){ syncH(); setTimeout(syncRail.bind(null,CUR), 60); });
-
-  // 左右箭头
-  var bp=document.createElement('button'); bp.className='hnav pv'; bp.setAttribute('aria-label','上一位');
-  bp.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M15 5 L8 12 L15 19"/></svg>';
-  bp.addEventListener('click',function(e){ e.stopPropagation(); goTo(CUR-1,true); });
-  var bn=document.createElement('button'); bn.className='hnav nx'; bn.setAttribute('aria-label','下一位');
-  bn.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M9 5 L16 12 L9 19"/></svg>';
-  bn.addEventListener('click',function(e){ e.stopPropagation(); goTo(CUR+1,true); });
-  hmain.appendChild(bp); hmain.appendChild(bn);
 
   /* 按需唤醒：把某个 idx 的主图真正请求回来（已请求过则跳过） */
   function wake(k){
+    if(!N) return;
     var s=slides[k];
     if(s){ var si=s.querySelector('img'); if(si && si.dataset.img && !si.getAttribute('src')) setSrc(si, si.dataset.img); }
     // 顺带预热下一张，保证切换时已就绪（每次只多预热 1 张，控制并发）
@@ -611,11 +548,9 @@
   }
   /* 缩略轨 = 当前±1 的滑动窗口（RAILN 张），避免整组挤成细长条看不清 */
   function syncRail(k){
-    /* ⚠️ 必须先挡住空数据。N=0（云端不可达、PD 为空）时下面那句
-       `((k+d)%N+N)%N` 会算出 NaN → `pool[NaN]` 是 undefined → `r.className` 直接
-       TypeError: Cannot set properties of undefined —— 整个脚本当场挂掉，
-       连后面「云端数据暂时不可达」的提示都来不及渲染（实测踩到）。
-       以前有一份 74 人的降级快照垫着，PD 永远非空，所以这条路从来没被走到过。 */
+    /* ⚠️ 必须先挡住空数据。N=0（云端不可达、PD 为空、或切到「还没有人的那一面」）时
+       下面那句 `((k+d)%N+N)%N` 会算出 NaN → `pool[NaN]` 是 undefined → `r.className` 直接
+       TypeError —— 整个脚本当场挂掉（实测踩到）。 */
     if(!N || !pool.length){ hrail.innerHTML=''; return; }
     var half=Math.floor(RAILN/2);
     var order=[];
@@ -644,36 +579,122 @@
     syncH();
   }
   function tick(){ wake(CUR); goTo(CUR+1); }
-  function restartHero(){ clearInterval(hTimer);
+  function restartHero(){ clearInterval(hTimer); hTimer=null;
     if(N>=2) hTimer=setInterval(tick,5000); }
-  if(N>=2){
-    restartHero();
-    hmain.addEventListener('mouseenter',function(){ clearInterval(hTimer); });
-    hmain.addEventListener('mouseleave',restartHero);
+  /* 让缩略轨高度严格等于主图高度（CSS 的 height:100% 在 grid 里不稳） */
+  function syncH(){
+    if(window.innerWidth < 760){ hrail.style.height=''; return; }
+    hrail.style.height = hmain.offsetHeight + 'px';
   }
+  /* 重建首屏轮播（初始化 / 切面时调用）：清掉上一面的 slides 与计时器
+     ⚠️ #hdots 是 #hmain 的子节点，hmain.innerHTML='' 会把它一起摘掉 —— 必须重新挂回 */
+  function buildHero(){
+    clearInterval(hTimer); hTimer=null; CUR=0; slides=[]; thumbs=[];
+    hmain.innerHTML=''; hmain.appendChild(hdots); hdots.innerHTML=''; hrail.innerHTML='';
+    var src=sideItems();
+    pool=poolAt(BIGW, src);
+    [900, 720, 520, 0].some(function(w){
+      if(pool.length >= 6) return true;
+      pool = poolAt(w, src);
+      return pool.length >= 6;
+    });
+    if(pool.length<6) pool=src.slice().sort(function(a,b){ return fame(a)-fame(b); });
+    N=Math.min(8,pool.length);
+    document.getElementById('hTotal').textContent=N;
+    document.getElementById('hPool').textContent=pool.length;
+    if(!N){
+      var em=document.createElement('div'); em.className='hempty';
+      em.textContent = L('还没有人物数据','二次元面还没有角色');
+      hmain.appendChild(em);
+      return;
+    }
+    for(var i=0;i<N;i++){
+      (function(idx){
+        var p=pool[idx];
+        // 主图（只有第 0 张立即取图，其余留空，切入时才加载 —— 规避万象并发限流）
+        var sl=document.createElement('div'); sl.className='sl'+(idx===0?' on':'');
+        if(hasPub(p)){
+          var im=document.createElement('img');
+          im.alt=p.name; im.dataset.img = (bestPic(p)||{}).url || '';
+          if(idx===0){ im.loading='eager'; setSrc(im, im.dataset.img); }
+          sl.appendChild(im);
+        } else {
+          var bg=document.createElement('div');
+          bg.style.cssText='width:100%;height:100%;background:'+fbBg(p);
+          sl.appendChild(bg);
+        }
+        var gv=document.createElement('div'); gv.className='gv'; sl.appendChild(gv);
+        // 文字直接压在图上（无白框）
+        var cpt=document.createElement('div'); cpt.className='cpt';
+        var kk=document.createElement('span'); kk.className='k';
+        kk.textContent = isAcg(p)
+          ? ((p.stype||'ACG')+' · '+(p.series||''))
+          : (tierShort(p.tier)+' · '+regionOf(p));
+        var h3=document.createElement('h3'); h3.textContent=p.name;
+        var en=document.createElement('div'); en.className='en';
+        en.textContent = isAcg(p)
+          ? [p.cv ? 'CV '+p.cv : '', p.keyword || ''].filter(Boolean).join(' · ')
+          : ((p.birth||'').slice(0,4)+' · '+(p.tags||[]).slice(0,3).join(' / '));
+        var tg=document.createElement('div'); tg.className='tg';
+        var heroTg = isAcg(p)
+          ? [p.series].concat(p.tags||[]).filter(Boolean).slice(0,3)
+          : (p.tags||[]).slice(0,3);
+        heroTg.forEach(function(t){
+          var s=document.createElement('span'); s.textContent=t; tg.appendChild(s);
+        });
+        var go=document.createElement('div'); go.className='go';
+        go.textContent=L('查看写真与记录 →','查看立绘与记录 →');
+        cpt.appendChild(kk); cpt.appendChild(h3); cpt.appendChild(en);
+        cpt.appendChild(tg); cpt.appendChild(go);
+        sl.appendChild(cpt);
+        sl.addEventListener('click',function(){ openDetail(p, true, true); });
+        hmain.appendChild(sl);
+        slides.push(sl);
+
+        // 右侧缩略轨（滑动窗口，只在 syncRail 里渲染）
+        var rt=document.createElement('div'); rt.className='rt';
+        thumbs.push(rt);
+        rt.addEventListener('click',function(e){ e.stopPropagation(); goTo(idx,true); });
+
+        // 圆点
+        var dot=document.createElement('i'); if(idx===0) dot.className='on';
+        dot.addEventListener('click',function(e){ e.stopPropagation(); goTo(idx,true); });
+        hdots.appendChild(dot);
+      })(i);
+    }
+    // 左右箭头（在 hmain 里，每次重建都要重挂）
+    var bp=document.createElement('button'); bp.className='hnav pv'; bp.setAttribute('aria-label','上一位');
+    bp.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M15 5 L8 12 L15 19"/></svg>';
+    bp.addEventListener('click',function(e){ e.stopPropagation(); goTo(CUR-1,true); });
+    var bn=document.createElement('button'); bn.className='hnav nx'; bn.setAttribute('aria-label','下一位');
+    bn.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M9 5 L16 12 L9 19"/></svg>';
+    bn.addEventListener('click',function(e){ e.stopPropagation(); goTo(CUR+1,true); });
+    hmain.appendChild(bp); hmain.appendChild(bn);
+    syncRail(CUR);
+    syncH();
+    restartHero();
+  }
+  window.addEventListener('resize', function(){ syncH(); setTimeout(syncRail.bind(null,CUR), 60); });
+  hmain.addEventListener('mouseenter',function(){ clearInterval(hTimer); });
+  hmain.addEventListener('mouseleave',restartHero);
   document.addEventListener('visibilitychange',function(){
-    if(document.hidden) clearInterval(hTimer);
-    else restartHero();
+    if(document.hidden){ clearInterval(hTimer); clearInterval(rTimer); }
+    else { restartHero(); restartRoll(); }
   });
 
   /* ============ 首屏 ②：随机人物滚动窗（双层交替，无空窗） ============ */
   var rA=document.getElementById('rtrackA'), rB=document.getElementById('rtrackB');
   var PER=8;
-  var rpool=PD.filter(function(p){ return !p._priv; });   // 同轮播：随机窗也不放私密人物
-  (function shuffle(a,sd){
-    for(var i=a.length-1;i>0;i--){ var j=sd%(i+1); var t=a[i]; a[i]=a[j]; a[j]=t; sd=(sd*1103515245+12345)>>>0; }
-  })(rpool,seed('roll-'+new Date().getDate()));
   var GROUPS=[];
-  for(var g=0; g*PER<rpool.length; g++) GROUPS.push(rpool.slice(g*PER,(g+1)*PER));
   var GR=0,rTimer=null,rolling=false;
-  document.getElementById('rTotal').textContent=GROUPS.length;
+  var cur=rA, nxt=rB;            // cur=当前可见层，nxt=待入场层
 
   /* 只负责往某个 track 里填一组人 */
   function fill(track,gi){
     track.innerHTML='';
     (GROUPS[gi]||[]).forEach(function(p){
       var c=document.createElement('div'); c.className='rcell';
-      c.title=p.name+' · '+(phOf(p).length||0)+' 张写真';
+      c.title=p.name+' · '+(phOf(p).length||0)+L(' 张写真',' 张立绘');
       var wrap=document.createElement('div'); wrap.className='avwrap';
       var av=document.createElement('div'); av.className='av';
       av.appendChild(avEl(p,140,true));
@@ -686,12 +707,10 @@
       track.appendChild(c);
     });
   }
-  var cur=rA, nxt=rB;            // cur=当前可见层，nxt=待入场层
-  nxt.className='rtrack off';    // 非活动层：隐形 + 不截获指针
   function drawRoll(){
     fill(cur,GR);
     nxt.innerHTML='';            // 保证 A 层撑高（B 层绝对定位）
-    document.getElementById('rPage').textContent=GR+1;
+    document.getElementById('rPage').textContent = GROUPS.length ? GR+1 : 0;
   }
   function rollNext(){
     if(GROUPS.length<2||rolling) return;
@@ -713,18 +732,33 @@
       rolling=false;
     },740);
   }
-  drawRoll();
-  function restartRoll(){ clearInterval(rTimer);
+  function restartRoll(){ clearInterval(rTimer); rTimer=null;
     if(GROUPS.length>1) rTimer=setInterval(rollNext,6000); }
-  restartRoll();
-  document.addEventListener('visibilitychange',function(){
-    if(document.hidden) clearInterval(rTimer); else restartRoll();
-  });
+  /* 重建随机滚动窗（初始化 / 切面时调用） */
+  function buildRoll(){
+    clearInterval(rTimer); rTimer=null; rolling=false; GR=0;
+    rA.innerHTML=''; rB.innerHTML='';
+    rA.className='rtrack'; rB.className='rtrack off';
+    cur=rA; nxt=rB;
+    var rpool=sideItems().filter(function(p){ return !p._priv; });   // 同轮播：随机窗也不放私密人物
+    (function shuffle(a,sd){
+      for(var i=a.length-1;i>0;i--){ var j=sd%(i+1); var t=a[i]; a[i]=a[j]; a[j]=t; sd=(sd*1103515245+12345)>>>0; }
+    })(rpool,seed('roll-'+new Date().getDate()));
+    GROUPS=[];
+    for(var g=0; g*PER<rpool.length; g++) GROUPS.push(rpool.slice(g*PER,(g+1)*PER));
+    document.getElementById('rTotal').textContent=GROUPS.length;
+    drawRoll();
+    restartRoll();
+  }
+  buildHero();
+  buildRoll();
 
   /* ============ 筛选 ============ */
   var TIERS=[['all','全部'],['S','S 级'],['A','A 级'],['B','B 级'],['watch','观察中']];
   var REGIONS=[['all','不限地区'],['日本','日本'],['中国','中国'],['美国','美国']];
-  var st={tier:'all',region:'all',q:''};
+  /* 二次元面：「地区」换成「类型」，值在条目的 stype 里（动画/游戏/轻小说/漫画） */
+  var STYPES=[['all','不限类型'],['动画','动画'],['游戏','游戏'],['轻小说','轻小说'],['漫画','漫画']];
+  var st={tier:'all',region:'all',q:''};   // st.region 在二次元面装的是 stype，切面时重置
   function mkChips(el,list,key){
     el.innerHTML='';
     list.forEach(function(x){
@@ -741,18 +775,25 @@
   /* ============ 列表网格（文字悬浮在照片上） ============ */
   var grid=document.getElementById('grid');
   function render(){
+    // 数据源 = 当前这一面（三次元 / 二次元），两边共用同一套卡片 / 排位 / 热度
+    var src = sideItems();
     mkChips(document.getElementById('tiers'),TIERS,'tier');
-    mkChips(document.getElementById('regions'),REGIONS,'region');
-    var list=rankSort(PD.filter(function(p){
+    mkChips(document.getElementById('regions'), SIDE==='acg' ? STYPES : REGIONS, 'region');
+    var list=rankSort(src.filter(function(p){
       if(st.tier!=='all'&&p.tier!==st.tier) return false;
-      if(st.region!=='all'&&p.region!==st.region) return false;
+      if(st.region!=='all'){
+        if(SIDE==='acg'){ if(p.stype!==st.region) return false; }
+        else if(p.region!==st.region) return false;
+      }
       // ⚠️ tagline 要给空值兜底：万一它没被补上，`+undefined` 会拼出字面量 "undefined"，
-      //    于是搜 "undefined" 命中所有人（踩过）
-      if(st.q&&(p.name+(p.tags||[]).join('')+(p.tagline||'')).toLowerCase().indexOf(st.q)<0) return false;
+      //    于是搜 "undefined" 命中所有人（踩过）。二次元面顺带把别名/作品/声优也纳入搜索
+      if(st.q&&(p.name+(p.alias||'')+(p.series||'')+(p.cv||'')+(p.tags||[]).join('')+(p.tagline||'')).toLowerCase().indexOf(st.q)<0) return false;
       return true;
     }));
+    // 私密人物目前只有三次元面会用到（私密计数也是三次元面的口径），二次元面不显示
+    var privCnt = SIDE==='real' ? (CLOUD.privCount||0) : 0;
     document.getElementById('cnt').textContent =
-      '共 ' + list.length + ' 位' + ((CLOUD.privCount||0) ? ' · 另有 ' + CLOUD.privCount + ' 位私密' : '');
+      '共 ' + list.length + ' 位' + (privCnt ? ' · 另有 ' + privCnt + ' 位私密' : '');
     // 品牌行的统计数字（原来在 HTML 里写死 74/481，上线不能写死 —— 这里按当前可见数据算）
     var bc=document.getElementById('brandCount'), bs=document.getElementById('brandShots');
     if(bc) bc.textContent = list.length;
@@ -760,7 +801,7 @@
     if(bs) bs.textContent = list.reduce(function(a,p){ return a + pubOf(p).length; }, 0);
     // 未解锁 + 确实存在私密人物 → 显示解锁引导；解锁后自动隐藏（私密人物已并入列表）
     var pill=document.getElementById('unlockPill');
-    if(pill) pill.hidden = !((CLOUD.privCount||0) > 0 && !key);
+    if(pill) pill.hidden = !(privCnt > 0 && !key);
     grid.innerHTML='';
     list.forEach(function(p){
       var a=document.createElement('div'); a.className='card'+(hasPub(p)?'':' nopic');
@@ -776,7 +817,7 @@
       } else {
         var fb=document.createElement('div'); fb.className='fbwrap';
         fb.style.background=fbBg(p); fb.textContent=fbChar(p);
-        var nt=document.createElement('div'); nt.className='fbnote'; nt.textContent='暂无写真';
+        var nt=document.createElement('div'); nt.className='fbnote'; nt.textContent=L('暂无写真','暂无立绘');
         fb.appendChild(nt); ph.appendChild(fb);
       }
       // 角标
@@ -803,7 +844,11 @@
       var nm=document.createElement('div'); nm.className='nm'; nm.textContent=p.name;
       var tl=document.createElement('div'); tl.className='tagline'; tl.textContent=p.tagline;
       var tg=document.createElement('div'); tg.className='tg';
-      (p.tags||[]).slice(0,2).forEach(function(t){
+      // 二次元面：作品名当第一个标签（最要紧的识别信息），其余照旧
+      var cardTags = isAcg(p)
+        ? [p.series].concat(p.tags||[]).filter(Boolean).slice(0,2)
+        : (p.tags||[]).slice(0,2);
+      cardTags.forEach(function(t){
         var s=document.createElement('span'); s.textContent=t; tg.appendChild(s);
       });
       ov.appendChild(nm); ov.appendChild(tl); ov.appendChild(tg);
@@ -817,7 +862,7 @@
     // → 必须说清楚是「暂时拿不到」，不能说「没有匹配的人物」（那会让访客以为你只关注了 0 个人）
     hintEl.textContent = list.length ? '' : (CLOUD.degraded
       ? '云端数据暂时不可达 —— 请稍后刷新重试'
-      : '没有匹配的人物');
+      : (!src.length ? L('这里还没有人物','二次元面还没有角色') : L('没有匹配的人物','没有匹配的角色')));
   }
 
   /* ============ 详情 ============ */
@@ -1160,12 +1205,26 @@
             '<div class="ed-sechd"><span class="ed-num"></span>基本资料</div>'+
             '<div class="ed-grid">'+
               '<label class="ed-f"><span>姓名</span><input class="ed-in" data-f="name"></label>'+
-              '<label class="ed-f"><span>层级</span><select class="ed-in" data-f="tier"></select></label>'+
-              '<label class="ed-f"><span>地区</span><input class="ed-in" data-f="region" list="edRegionList">'+
+              /* 归类：三次元人物 / 二次元角色。选「二次元角色」后切换下面的字段组（data-kind 控制显隐） */
+              '<label class="ed-f"><span>归类</span><select class="ed-in" data-f="kind">'+
+                '<option value="real">三次元人物</option><option value="acg">二次元角色</option></select></label>'+
+              '<label class="ed-f" data-kind="real"><span>层级</span><select class="ed-in" data-f="tier"></select></label>'+
+              '<label class="ed-f" data-kind="acg"><span>评分</span><select class="ed-in" data-f="score">'+
+                '<option value="">未评分</option><option value="5">5 分 · 本命</option><option value="4">4 分 · 喜欢</option>'+
+                '<option value="3">3 分 · 还行</option><option value="2">2 分 · 无感</option><option value="1">1 分</option></select></label>'+
+              '<label class="ed-f" data-kind="real"><span>地区</span><input class="ed-in" data-f="region" list="edRegionList">'+
                 '<datalist id="edRegionList"></datalist></label>'+
+              '<label class="ed-f" data-kind="acg"><span>作品</span><input class="ed-in" data-f="series" placeholder="如 某科学的超电磁炮"></label>'+
+              '<label class="ed-f" data-kind="acg"><span>类型</span><select class="ed-in" data-f="stype">'+
+                '<option value="">未分类</option><option value="动画">动画</option><option value="游戏">游戏</option>'+
+                '<option value="轻小说">轻小说</option><option value="漫画">漫画</option></select></label>'+
+              '<label class="ed-f" data-kind="acg"><span>声优</span><input class="ed-in" data-f="cv" placeholder="如 佐藤利奈"></label>'+
               '<label class="ed-f"><span>生日</span><input class="ed-in" data-f="birth" placeholder="1971-02-11"></label>'+
-              '<label class="ed-f"><span>身高</span><input class="ed-in" data-f="height" type="number" placeholder="cm"></label>'+
-              '<label class="ed-f"><span>血型</span><input class="ed-in" data-f="blood" placeholder="如 B"></label>'+
+              '<label class="ed-f" data-kind="real"><span>身高</span><input class="ed-in" data-f="height" type="number" placeholder="cm"></label>'+
+              '<label class="ed-f" data-kind="real"><span>血型</span><input class="ed-in" data-f="blood" placeholder="如 B"></label>'+
+              '<label class="ed-f" data-kind="acg"><span>别名</span><input class="ed-in" data-f="alias" placeholder="别名 / 称号"></label>'+
+              '<label class="ed-f" data-kind="acg"><span>外文名</span><input class="ed-in" data-f="foreign" placeholder="日文原名 / 英文名"></label>'+
+              '<label class="ed-f" data-kind="acg"><span>关键词</span><input class="ed-in" data-f="keyword" placeholder="如 坚韧 / 温柔"></label>'+
             '</div>'+
             '<label class="ed-f"><span>标签</span><input class="ed-in" data-f="tags" placeholder="用逗号或空格分隔"></label>'+
             '<div class="ed-chips" hidden></div>'+
@@ -1202,6 +1261,8 @@
     REGION_OPTS.forEach(function(r){
       var op=document.createElement('option'); op.value=r; dl.appendChild(op);
     });
+    // 归类切换 → 资料字段组跟着切（三次元：层级/地区/身高/血型；二次元：评分/作品/类型/声优/别名/外文名/关键词）
+    edEl.querySelector('select[data-f="kind"]').addEventListener('change', function(){ syncEdKind(edEl); });
 
     edEl.querySelector('.ed-cancel').onclick=tryCloseEditor;
     edEl.querySelector('.ed-save').onclick=submitEditor;
@@ -1238,13 +1299,26 @@
       box.appendChild(c);
     });
   }
+  function syncEdKind(el){
+    if(!el) return;
+    var k=el.querySelector('.ed-in[data-f="kind"]').value || 'real';
+    Array.prototype.forEach.call(el.querySelectorAll('.ed-f[data-kind]'), function(l){
+      l.hidden = l.getAttribute('data-kind') !== k;
+    });
+  }
   function fillProfile(el, p){
     function set(f,v){ var i=el.querySelector('.ed-in[data-f="'+f+'"]'); if(i) i.value=(v==null?'':String(v)); }
-    set('name',p.name); set('tier',p.tier); set('region',p.region);
+    set('kind', p.kind==='acg' ? 'acg' : 'real');
+    set('name',p.name);
+    set('tier',p.tier); set('region',p.region);
+    set('score', p.score ? String(p.score) : '');
+    set('series',p.series); set('stype',p.stype); set('cv',p.cv);
+    set('alias',p.alias); set('foreign',p.foreign); set('keyword',p.keyword);
     set('birth',p.birth); set('height',p.height); set('blood',p.blood);
     set('tags',(p.tags||[]).join('，'));
     // ⚠️ 前端哈希编出来的假 tagline 不能回填，否则用户一进面板就带着它、一保存就永久写进库
     set('tagline', p._taglineAuto ? '' : (p.tagline||''));
+    syncEdKind(el);
     renderEdChips();
   }
   /** 照片区：显示现有照片（异步还原缩略图）+ 单张移除 + 添加 */
@@ -1255,7 +1329,7 @@
     var list=phOf(person).filter(function(x){ return isPriv ? !!x.priv : !x.priv; });
     if(!list.length){
       var em=document.createElement('div'); em.className='ed-phempty';
-      em.textContent = isPriv ? '还没有私密照片' : '还没有公开照片';
+      em.textContent = isPriv ? L('还没有私密照片','还没有私密立绘') : L('还没有公开照片','还没有公开立绘');
       box.appendChild(em);
     }
     list.forEach(function(ph, pi){
@@ -1382,7 +1456,7 @@
         现在这个顺序下，最坏结果只是留个孤儿（无害）。 */
   async function removePhoto(el, person, ph, isPriv){
     if(!key){ openUnlock(); return; }
-    var label = isPriv ? '私密照片' : '公开照片';
+    var label = isPriv ? L('私密照片','私密立绘') : L('公开照片','公开立绘');
     if(!window.confirm('真正删除这张'+label+'？\n\n'+
       '· 文件会从云存储里**永久删除**，缩略图一起删，**不可恢复**\n'+
       '· 访客手里的旧链接立即失效\n\n'+
@@ -1473,7 +1547,7 @@
     el.querySelector('[data-sec="profile"]').hidden = isPriv;
     el.querySelector('.ed-notehd').textContent  = isPriv ? '私密记录' : '公开记录';
     syncPrivacyBtn(el, person); // 人物级「隐藏此人 / 恢复显示」
-    el.querySelector('.ed-photohd').textContent = isPriv ? '私密照片' : '公开照片';
+    el.querySelector('.ed-photohd').textContent = isPriv ? L('私密照片','私密立绘') : L('公开照片','公开立绘');
     el.querySelector('.ed-save').textContent = isPriv ? '保存私密记录' : '保存资料与记录';
     if(!isPriv) fillProfile(el, person);
     var ta=el.querySelector('.ed-ta');
@@ -1505,6 +1579,7 @@
         var f=inp.getAttribute('data-f'), v=String(inp.value||'').trim(), cur;
         if(f==='tags') cur=(p.tags||[]).join('，');
         else if(f==='tagline') cur=(p._taglineAuto?'':(p.tagline||''));
+        else if(f==='kind') cur=(p.kind==='acg'?'acg':'real');
         else cur=(p[f]==null?'':String(p[f]));
         if(v!==cur) changed=true;
       });
@@ -1561,6 +1636,14 @@
         }else if(f==='height'){
           var hh=parseInt(v,10);
           if(hh>0) item.height=hh; else delete item.height;
+        }else if(f==='kind'){
+          if(v==='acg') item.kind='acg'; else delete item.kind;
+        }else if(f==='score'){
+          var sn=parseInt(v,10);
+          if(sn>=1&&sn<=5){ item.score=sn; item.tier=tierOfScore(sn); }   // 评分是二次元面的真值，层级由它推
+          else delete item.score;
+        }else if(f==='series'||f==='stype'||f==='cv'||f==='keyword'||f==='alias'||f==='foreign'){
+          if(v) item[f]=v; else delete item[f];
         }else if(f==='tier'||f==='region'||f==='birth'||f==='blood'||f==='tagline'){
           if(v) item[f]=v; else delete item[f];
         }
@@ -1651,7 +1734,11 @@
     var m=HASH_RE.exec(location.hash||'');
     if(!m) return false;
     var p=personById(m[1]);
-    if(p){ openDetail(p, false, true); return true; }   // 深链初始化：只 replace，不新增历史；但算一次真实访问
+    if(p){
+      // 深链指向另一面的角色（如三次元状态下打开 #a2）→ 先切到那一面再开详情
+      setSide(sideOf(p), { noScroll:true });
+      openDetail(p, false, true); return true;   // 深链初始化：只 replace，不新增历史；但算一次真实访问
+    }
     /* ⚠️ 找不到人时**先别抹掉 hash**。
        `personById` 只在当前 PD 里找 —— 私密人物未解锁时根本不在 PD 里，所以她的链接会"找不到"。
        以前这里直接 replaceState 把 `#p2` 擦掉（不擦会死循环），于是**解锁后也不会自动打开**，
@@ -1676,7 +1763,11 @@
     if(!pendingHashId) return;
     var id=pendingHashId; pendingHashId='';
     var p=personById(id);
-    if(p) openDetail(p, false, true);
+    if(p){
+      // 解锁后才知道这人属于哪一面（隐藏的可能是二次元角色）→ 先切面再开，和 openFromHash 一致
+      setSide(sideOf(p), { noScroll:true });
+      openDetail(p, false, true);
+    }
     else { notifyHashMiss(id); try{ history.replaceState(null,'',bareUrl()); }catch(e){} }
   }
 
@@ -1727,7 +1818,7 @@
       setSrc(hi, heroPh); hi.alt=''; dh.appendChild(hi);
     } else {
       dh.style.background=fbBg(p);
-      var fbd=document.createElement('div');
+      var fbd=document.createElement('div'); fbd.className='dglyph';
       fbd.style.cssText='position:absolute;inset:0;display:grid;place-items:center;'+
         'font-family:var(--kai);font-size:96px;color:rgba(255,255,255,.9)';
       fbd.textContent=fbChar(p); dh.appendChild(fbd);
@@ -1735,10 +1826,14 @@
     var ov=document.createElement('div'); ov.className='ov'; dh.appendChild(ov);
     var cap=document.createElement('div'); cap.className='cap';
     var ck=document.createElement('div'); ck.className='k';
-    ck.textContent=(p.region==='日本'?'Japan':p.region==='美国'?'USA':'China');
+    ck.textContent = isAcg(p)
+      ? (p.stype||'ACG')
+      : (p.region==='日本'?'Japan':p.region==='美国'?'USA':'China');
     var ch=document.createElement('h2'); ch.textContent=p.name;
     var ce=document.createElement('div'); ce.className='en';
-    ce.textContent=tierName(p.tier)+' · '+regionOf(p)+' · '+(p.birth||'').slice(0,4);
+    ce.textContent = isAcg(p)
+      ? [tierName(p.tier), p.series||'', p.score ? ('我的评分 '+p.score+' 分') : ''].filter(Boolean).join(' · ')
+      : (tierName(p.tier)+' · '+regionOf(p)+' · '+(p.birth||'').slice(0,4));
     // 热度读数：详情页**永远显示**（哪怕是 0）。列表卡片的角标在 0 时会隐藏，
     // 这里给一个恒定锚点，让你随时能看出「这个人为什么排在这个位置」。
     var cht=document.createElement('div'); cht.className='heatline';
@@ -1749,15 +1844,22 @@
     // 两栏
     var cols=document.createElement('div'); cols.className='dcols';
     var p1=document.createElement('div'); p1.className='panel';
+    /* 基本资料：三次元面沿用原 6 行；二次元面换作品/类型/声优/评分等（age/birth/school 数据不准，不展示） */
+    var infoRows=[];
+    if(isAcg(p)){
+      infoRows.push(['作品', p.series||'—'], ['类型', p.stype||'—'], ['声优', p.cv||'—'],
+                    ['我的评分', p.score ? (p.score+' 分') : '—']);
+      if(p.alias) infoRows.push(['别名', p.alias]);
+      if(p.foreign) infoRows.push(['外文名', p.foreign]);
+      if(p.keyword) infoRows.push(['关键词', p.keyword]);
+      infoRows.push([L('写真','立绘'), ims.length+' 张']);
+    }else{
+      infoRows.push(['生日', p.birth||'—'], ['身高', (p.height||'—')+' cm'], ['血型', (p.blood||'—')+' 型'],
+                    ['地区', p.region], ['层级', tierName(p.tier)], ['写真', ims.length+' 张']);
+    }
+    var infoHtml = infoRows.map(function(r){ return '<dt>'+escapeHtmlText(r[0])+'</dt><dd>'+escapeHtmlText(r[1])+'</dd>'; }).join('');
     p1.innerHTML='<h3><svg viewBox="0 0 24 24" fill="#5bbee4"><path d="M12 2 L14.6 9.4 L22 12 L14.6 14.6 L12 22 L9.4 14.6 L2 12 L9.4 9.4 Z"/></svg>基本资料</h3>'+
-      '<dl class="info">'+
-      '<dt>生日</dt><dd>'+(p.birth||'—')+'</dd>'+
-      '<dt>身高</dt><dd>'+(p.height||'—')+' cm</dd>'+
-      '<dt>血型</dt><dd>'+(p.blood||'—')+' 型</dd>'+
-      '<dt>地区</dt><dd>'+p.region+'</dd>'+
-      '<dt>层级</dt><dd>'+tierName(p.tier)+'</dd>'+
-      '<dt>写真</dt><dd>'+ims.length+' 张</dd>'+
-      '</dl>';
+      '<dl class="info">'+infoHtml+'</dl>';
     var tags=document.createElement('div'); tags.className='tags';
     (p.tags||[]).forEach(function(t){ var s=document.createElement('span'); s.textContent=t; tags.appendChild(s); });
     p1.appendChild(tags);
@@ -1780,8 +1882,8 @@
 
     var stl=document.createElement('div'); stl.className='stitle';
     stl.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="#ffd873"><path d="M12 2 L14.6 9.4 L22 12 L14.6 14.6 L12 22 L9.4 14.6 L2 12 L9.4 9.4 Z"/></svg>'+
-      '<span class="t">写真</span><span class="n">'+pubList.length+' 张</span><span class="ln"></span>';
-    var ub=document.createElement('button'); ub.className='chip'; ub.textContent='＋ 上传写真';
+      '<span class="t">'+L('写真','立绘')+'</span><span class="n">'+pubList.length+' 张</span><span class="ln"></span>';
+    var ub=document.createElement('button'); ub.className='chip'; ub.textContent=L('＋ 上传写真','＋ 上传立绘');
     ub.style.cssText='font-size:11.5px;padding:3px 10px;margin-left:8px';
     ub.onclick=function(){ pickAndUpload(p); };
     stl.appendChild(ub);
@@ -1797,13 +1899,13 @@
       renderJobs.push({ list: pubList, grid: mkGrid(pWrap, false) });
     }else{
       var emP=document.createElement('div'); emP.className='hint';
-      emP.textContent='这位人物暂无公开写真';
+      emP.textContent = L('这位人物暂无公开写真','这个角色还没有立绘');
       pWrap.appendChild(emP);
     }
     if(showPriv){
       var stl2=document.createElement('div'); stl2.className='stitle is-private';
       stl2.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="#f2a7b8"><path d="M12 2 L14.6 9.4 L22 12 L14.6 14.6 L12 22 L9.4 14.6 L2 12 L9.4 9.4 Z"/></svg>'+
-        '<span class="t">私密写真</span><span class="n">'+(key? privList.length+' 张' : '')+'</span><span class="ln"></span>';
+        '<span class="t">'+L('私密写真','私密立绘')+'</span><span class="n">'+(key? privList.length+' 张' : '')+'</span><span class="ln"></span>';
       pWrap.appendChild(stl2);
       if(!key){
         // 未解锁：上锁占位框，整块可点 = 去解锁
@@ -2752,6 +2854,59 @@
     };
     apply();
   })();
+
+  /* ============ 三次元 / 二次元 双面切换 ============ */
+  function updateChrome(){
+    var acg = SIDE==='acg';
+    if(root) root.dataset.side = SIDE;
+    var t=document.getElementById('dbTitle'); if(t) t.textContent = acg?'角色档案':'追星档案';
+    var bt=document.getElementById('brandTitle'); if(bt) bt.textContent = acg?'角色档案':'追星档案';
+    var be=document.getElementById('brandEn'); if(be) be.textContent = acg?'YOUR-NAME · CHARACTER ARCHIVE':'YOUR-NAME · PERSON ARCHIVE';
+    var sl=document.getElementById('shotsLab'); if(sl) sl.textContent = acg?'立绘':'写真';
+    var hk=document.getElementById('heroK'); if(hk) hk.textContent = acg?'Featured Characters':'Featured Now';
+    var ht=document.getElementById('heroTitle'); if(ht) ht.textContent = acg?'最 近 在 推 的 角 色':'最 近 在 看 的 人';
+    var hs=document.getElementById('heroSub'); if(hs) hs.textContent = acg?'按热度排序 · 自动轮播 · 点击进入角色档案':'按关注度排序 · 自动轮播 · 点击进入人物档案';
+    var hf=document.getElementById('heroFootTxt'); if(hf) hf.textContent = acg?'角色优先展出':'人物优先展出';
+    var fl=document.getElementById('filterLab'); if(fl) fl.textContent = acg?'类型':'地区';
+    var stt=document.getElementById('secTitle'); if(stt) stt.textContent = acg?'全 部 角 色':'全 部 人 物';
+    var pwt=document.getElementById('pwTitle'); if(pwt) pwt.textContent = acg?'🔓 解锁角色档案':'🔓 解锁追星档案';
+    document.title = (acg?'角色档案':'追星档案') + ' | YOUR-NAME';
+    var sw=document.getElementById('sideSwitch');
+    if(sw){
+      sw.dataset.active = SIDE;
+      Array.prototype.forEach.call(sw.querySelectorAll('button[data-side]'), function(b){
+        var on = b.getAttribute('data-side')===SIDE;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on?'true':'false');
+      });
+    }
+  }
+  function setSide(side, opts){
+    side = side==='acg' ? 'acg' : 'real';
+    if(SIDE===side) return;
+    SIDE=side;
+    try{ localStorage.setItem('peopleSide', side); }catch(e){}
+    st.tier='all'; st.region='all'; st.q='';        // 切面重置筛选（地区/类型共用一个槽位）
+    var q=document.getElementById('q'); if(q) q.value='';
+    updateChrome();
+    buildHero();
+    buildRoll();
+    render();
+    if(!(opts && opts.noScroll)) window.scrollTo({top:0,behavior:'instant'});
+  }
+  (function bindSideSwitch(){
+    var sw=document.getElementById('sideSwitch');
+    if(!sw) return;
+    Array.prototype.forEach.call(sw.querySelectorAll('button[data-side]'), function(b){
+      b.addEventListener('click', function(){
+        var to=b.getAttribute('data-side');
+        if(to===SIDE) return;
+        if(curPerson) closeDetail();                // 详情开着时先退回列表，别让三次元人物挂在二次元皮肤里
+        setSide(to);
+      });
+    });
+  })();
+  updateChrome();
 
   render();
   // 深链：URL 带 #<id> 就直接打开该人物（此时数据已就绪，PD 已填充）
